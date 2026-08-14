@@ -1,0 +1,1153 @@
+(function(){
+  const root = document.getElementById('rcApp');
+  const LOGO_SRC = 'assets/logo.png';
+  const SPE_LOGO_SRC = 'assets/spe-logo.png';
+
+  // ── Configuración del backend (Cloudflare Worker + Neon) ───────────────
+  // Reemplazá esta URL por la de TU Worker, la que copiaste desde el
+  // dashboard de Cloudflare (Overview → URL del Worker).
+  const API_URL = 'https://confirmacion-de-rutinas-api.diegortizdao.workers.dev';
+  const TABLE = 'confirmaciones';
+
+  // ── Configuración de las 8 rutinas ─────────────────────────────────────
+  // tipo: 'checklist' (Sí/No por ítem) | 'puntaje' (0..max por ítem)
+  // ⚠ ASAKAI: la planilla original mezcla encabezado Sí/No con categorías y
+  // un "Puntaje 20" — no se pudieron leer los máximos por ítem del archivo.
+  // Quedó armada como checklist (interina). Para pasarla a puntaje, solo
+  // hay que cambiar tipo:'puntaje' y agregar max a cada ítem de este objeto.
+  const RUTINAS = {
+    CDP: {
+      codigo: 'FR-MCO-008', nombre: 'Confirmación de Procesos (CDP)', tipo: 'checklist',
+      color: { bg: '#DCEEFB', ink: '#1B5A8A' },
+      rolEvaluador: 'Líder', rolEvaluado: 'Operador', pideOperacion: true, pideTurno: true,
+      categorias: [
+        { nombre: 'Documento', items: [
+          'Tiene HTE - Hoja de Trabajo Estándar',
+        ]},
+        { nombre: 'En el Puesto de Trabajo', items: [
+          'Utiliza los EPP - Elementos de Protección Personal',
+          'Realiza los pasos en el orden que indica la HTE',
+          'Realiza los pasos sin interferencias o retrasos',
+          'Los tiempos documentados coinciden con el proceso',
+          'El trabajo se realiza sin mudas (reproceso o retrabajo, desplazamiento, sobre stock, esperas, etc)',
+          'Cumple con los puntos claves de seguridad',
+          'El trabajo se realiza sin movimientos bruscos o apuros',
+          'Los caminos están libres y son del ancho adecuado',
+          'Está demarcada la posición del operador en el piso',
+          'El trabajo se realiza sin posibilidad de golpes, tropiezos y caídas',
+          'El trabajo se realiza sin levantar pesos inadecuados y sin estirar los brazos con peso excesivo',
+          'Las maquinarias están en condiciones',
+          'Las protecciones de máquinas están en condiciones',
+          'El estado general del puesto y las 5S se encuentra óptimo para realizar el trabajo',
+        ]},
+        { nombre: 'Calidad', items: [
+          'Efectúa los chequeos de calidad correspondientes',
+          'El proceso favorece la no generación de daños de la pieza',
+          'Se respetan los puntos clave de calidad',
+          'Es óptimo el estado de dispositivos y herramientas',
+          'Las herramientas se controlan periódicamente',
+        ]},
+      ],
+    },
+    CDR_CDP: {
+      codigo: 'FR-MCO-009', nombre: 'CDR de CDP', tipo: 'puntaje',
+      color: { bg: '#DFF5EC', ink: '#1B7A5C' },
+      rolEvaluador: 'Observador', rolEvaluado: 'Líder',
+      categorias: [
+        { nombre: 'Diseño', items: [
+          { t: 'Utiliza la planilla estándar correspondiente de la CDR', max: 1 },
+          { t: 'Tiene planificada la frecuencia para realizar la CDR', max: 1 },
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          { t: 'El líder se prepara para la CDP entendiendo la tarea, seguridad y controles', max: 1 },
+          { t: 'El líder destaca los puntos clave del proceso', max: 2 },
+          { t: 'El líder da importancia a las 5S', max: 2 },
+          { t: 'Realiza la CDR sin interrumpir o comentar durante la ejecución', max: 2 },
+          { t: 'El líder comunica los comportamientos positivos observados', max: 1 },
+          { t: 'Para el feedback utiliza el modelo SICA (Situación - Impacto - Causa - Acción)', max: 2 },
+          { t: 'El líder utiliza la CDP de acuerdo a las necesidades del sector', max: 1 },
+          { t: 'Se acuerdan las acciones de mejora con el equipo', max: 1 },
+        ]},
+        { nombre: 'Efectividad', items: [
+          { t: 'El líder vincula las oportunidades para el desarrollo de la persona o mejorar un KPI', max: 1 },
+          { t: 'El líder se compromete de manera positiva y constructiva', max: 1 },
+          { t: 'Se registran las acciones', max: 2 },
+          { t: 'Hay evidencia de mejoras', max: 2 },
+        ]},
+      ],
+    },
+    CDR_5MIN: {
+      codigo: 'FR-MCO-011', nombre: "CDR de Reunión de 5'", tipo: 'puntaje',
+      color: { bg: '#FDF2D8', ink: '#9A6B0C' },
+      rolEvaluador: 'Observador', rolEvaluado: 'Líder',
+      categorias: [
+        { nombre: 'Diseño', items: [
+          { t: 'Los KPIs y acciones están actualizadas', max: 1 },
+          { t: 'El tablero explica los desvíos de los KPIs y acciones correctivas', max: 1 },
+          { t: 'Las acciones registradas están bien definidas (acción, responsable y fechas de entrega)', max: 1 },
+          { t: 'Se utilizan los KPIs como guía en la conversación', max: 1 },
+          { t: 'El líder está presente al menos cinco minutos antes para prepararse', max: 1 },
+          { t: 'Se conversa sobre los recursos necesarios para lograr los objetivos del día', max: 1 },
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          { t: 'Los KPIs se presentan correctamente siguiendo los pilares seguridad, calidad, productividad y RRHH', max: 2 },
+          { t: 'Se discute acerca de las brechas y se acuerdan acciones', max: 2 },
+          { t: 'Se revisan todas las acciones y comprueba que están dentro de los plazos establecidos', max: 1 },
+          { t: 'Las acciones atrasadas se manejan de manera efectiva y oportuna', max: 1 },
+          { t: 'Se entrega reconocimiento positivo en relación a los logros en desempeño y compromiso del Equipo', max: 1 },
+        ]},
+        { nombre: 'Efectividad', items: [
+          { t: 'En la reunión se destacan los problemas claves e importantes', max: 2 },
+          { t: 'Se escalan al tablero del coordinador los problemas que necesitan ser tratados a otro nivel', max: 1 },
+          { t: 'Es notorio el alto nivel de aportes por parte del equipo', max: 2 },
+          { t: 'La reunión promueve la observación en genba del líder para evaluar cualquier desviación', max: 1 },
+          { t: 'El líder demuestra tener una buena influencia de liderazgo', max: 1 },
+        ]},
+      ],
+    },
+    CDR_RDP: {
+      codigo: 'FR-MCO-012', nombre: 'CDR de RDP (Resolución de Problemas)', tipo: 'puntaje',
+      color: { bg: '#EDE3FB', ink: '#6B3FA0' },
+      rolEvaluador: 'Observador', rolEvaluado: 'Líder',
+      categorias: [
+        { nombre: 'Diseño', items: [
+          { t: 'Están presentes todos los participantes convocados y relevantes, o bien sus reemplazantes', max: 1 },
+          { t: 'La sesión de RdP está en las agendas de los participantes y se envió una invitación/notificación al menos 24hrs antes', max: 1 },
+          { t: 'Las personas conocen la herramienta y están predispuestas para resolver el problema', max: 1 },
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          { t: 'El RDP aborda una desviación importante (ej., KPI rojo, problema repetitivo, no se conoce la causa raíz, etc)', max: 1 },
+          { t: 'Está claramente definido el problema y todos los miembros llegan preparados (algunos hasta llevan datos, fotos, hechos, etc)', max: 1 },
+          { t: 'El equipo está profundizando en causas observables y no quedándose en lo superficial, ¿se validan las hipótesis?', max: 2 },
+          { t: 'Las conclusiones que se mencionan tienen evidencia que las respalde', max: 1 },
+          { t: 'La discusión mantiene foco y no se buscan culpables', max: 1 },
+          { t: 'Hay reconocimiento durante el RDP', max: 1 },
+          { t: 'Se utiliza correctamente el orden metodológico (no se saltean pasos, no se apuran, no toman decisiones rápidas, etc)', max: 2 },
+        ]},
+        { nombre: 'Comportamientos', items: [
+          { t: 'Se percibe seguridad psicológica en la sala (las personas hablan sin miedo)', max: 2 },
+          { t: 'Todos los participantes aportaron desde su lugar y con respeto', max: 1 },
+          { t: 'Existe equilibrio en la participación (no domina una sola persona)', max: 1 },
+          { t: 'El facilitador o líder interviene cuando se pierde el foco metodológico', max: 1 },
+          { t: 'El comportamiento de las personas en la práctica es el esperado', max: 1 },
+          { t: '¿Se fueron con buenas sensaciones?', max: 2 },
+        ]},
+      ],
+    },
+    CDR_5S: {
+      codigo: 'FR-MCO-013', nombre: 'CDR de 5S', tipo: 'puntaje',
+      color: { bg: '#E3F7DD', ink: '#3C7A2E' },
+      rolEvaluador: 'Observador', rolEvaluado: 'Líder',
+      categorias: [
+        { nombre: 'Diseño', items: [
+          { t: 'Todos los miembros del equipo que se requieren asisten y participan en la reunión programada de 5S', max: 1 },
+          { t: 'El tablero 5S se encuentra actualizado', max: 2 },
+          { t: 'Algún participante del equipo se anima a presentar una iniciativa de mejora durante la reunión 5S', max: 2 },
+          { t: 'Hay un indicador de seguimiento de 5S', max: 1 },
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          { t: 'Se comprueba que se han realizado las auditorías en el tiempo establecido', max: 2 },
+          { t: 'Se están registrando las oportunidades de mejoras apropiadamente (fotos y descripción)', max: 2 },
+          { t: 'El equipo comprende para qué realiza las 5S en su sector', max: 2 },
+        ]},
+        { nombre: 'Efectividad', items: [
+          { t: 'Las brechas identificadas en las auditorías previas de 5S se han cerrado en tiempo y forma', max: 2 },
+          { t: 'La gerencia y jefatura realiza seguimiento continuo de los avances', max: 2 },
+          { t: 'Las brechas detectadas son nuevas y no reaparecen las cerradas en los últimos meses', max: 2 },
+          { t: 'Los KPIs de 5S están alcanzando sus objetivos', max: 2 },
+        ]},
+      ],
+    },
+    CDR_ASAKAI: {
+      codigo: 'FR-MCO-014', nombre: 'CDR de ASAKAI', tipo: 'checklist', // ⚠ ver nota arriba — pendiente de confirmar
+      color: { bg: '#FCE1EC', ink: '#A32E5C' },
+      rolEvaluador: 'Evaluador', rolEvaluado: 'Líder',
+      categorias: [
+        { nombre: 'Diseño', items: [
+          'El tablero contiene agenda, asistencia y hora de la reunión',
+          'Se entienden fácilmente los KPIs en el tablero. Se aplica la regla 1-3-10',
+          'El líder está presente al menos cinco minutos antes para prepararse',
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          'Todo el personal requerido y relevante están presentes según lo confirma la hoja de asistencia',
+          'La reunión cumple con la agenda e inicia y termina a tiempo según lo programado',
+          'Los KPIs se presentan correctamente siguiendo los pilares seguridad, calidad, productividad y RRHH',
+          'El líder registra las nuevas acciones durante la reunión si existieran desviaciones importantes del objetivo',
+          'Se han revisado las acciones pendientes a tiempo y gestionado los retrasos de manera efectiva',
+          'Las acciones registradas están bien definidas (problema, acción, responsable y fechas de entrega)',
+          'El equipo se proyecta y conversa sobre los desafíos de desempeño de la semana',
+          'El líder realiza observaciones en genba cuando las causas raíz no estén claras',
+          'El líder entrega reconocimiento positivo',
+          'El líder formula preguntas abiertas para lograr la participación y compromiso',
+        ]},
+        { nombre: 'Efectividad', items: [
+          'Las brechas que lo requieran derivan en análisis de causa raíz y obtienen resultado positivo',
+          'Se escalan las acciones que necesitan ser tratadas a otro nivel',
+          'La mayoría de participantes aportaron de manera activa durante la reunión',
+        ]},
+      ],
+    },
+    CDR_CDR: {
+      codigo: 'FR-MCO-015', nombre: 'CDR de CDR (confirmación al confirmador)', tipo: 'puntaje',
+      color: { bg: '#E1E7FB', ink: '#3A4FA0' },
+      rolEvaluador: 'Observador', rolEvaluado: 'Líder', extra: true,
+      categorias: [
+        { nombre: 'Diseño', items: [
+          { t: 'Utiliza la planilla estándar correspondiente de la CDR', max: 1 },
+          { t: 'Hace feedback después de la CDR', max: 2 },
+          { t: 'Tiene planificada la frecuencia para realizar la CDR', max: 1 },
+        ]},
+        { nombre: 'Calidad de la ejecución', items: [
+          { t: 'Para el feedback utiliza el modelo SICA (Situación - Impacto - Causa - Acción)', max: 2 },
+          { t: 'Utiliza la CDR anterior como base para evaluar el progreso', max: 2 },
+          { t: 'El feedback del líder se enfoca en las oportunidades de la actividad que está observando', max: 2 },
+          { t: 'Realiza la CDR sin interrumpir o comentar durante la ejecución', max: 2 },
+        ]},
+        { nombre: 'Efectividad', items: [
+          { t: 'El líder observa y reconoce las mejoras en comparación con la CDR anterior', max: 2 },
+          { t: 'El líder en el feedback relaciona la forma en que se hace la práctica con su importancia para la empresa', max: 2 },
+          { t: 'El líder demuestra con el ejemplo los comportamientos esperados durante la CDR (observar sin interrumpir, reconocer buenos comportamientos observados, etc.)', max: 1 },
+          { t: 'El líder comenta oportunidades, sugerencias y ayuda a encontrar mejoras', max: 1 },
+          { t: 'Observa los comportamientos que tiene el líder durante la ejecución', max: 2 },
+        ]},
+      ],
+    },
+    CDR_TJI: {
+      codigo: 'FR-MCO-017', nombre: 'CDR de Entrenamiento TJI', tipo: 'checklist',
+      color: { bg: '#FDE7D6', ink: '#B4590E' },
+      rolEvaluador: 'Instructor', rolEvaluado: 'Operador', pideOperacion: true, pideTurno: true,
+      preguntaFinal: 'Personal capacitado para realizar solo la operación',
+      categorias: [
+        { nombre: 'Antes de Instruir', items: [
+          'Tiene todo preparado',
+          'Tiene el área de trabajo ordenada',
+        ]},
+        { nombre: 'Preparación del Colaborador', items: [
+          'Lo hace sentir cómodo',
+          'Se asegura que tenga todos los EPP necesarios y en condiciones',
+          'Enuncia la operación',
+          'Investiga que el colaborador conoce la tarea',
+          'Hace que se sienta interesado en aprender el trabajo',
+          'Ubica al colaborador en la posición correcta',
+        ]},
+        { nombre: 'Presentación de la Operación', items: [
+          'Explica, muestra e ilustra cada paso principal (de a uno)',
+          'Remarca los puntos clave y sus razones (¿para qué?)',
+        ]},
+        { nombre: 'Comprobación de Comprensión', items: [
+          'Hace que el operario complete la operación y corrija errores',
+          'Hace que explique los Pasos Principales al realizar la operación',
+          'Hace que explique los Puntos clave y Razones realizando la tarea',
+          'Continúa la operación hasta asegurarse que la conozca',
+        ]},
+        { nombre: 'Seguimiento', items: [
+          'Le permite realizar la operación por su cuenta',
+          'Llega al tiempo establecido según norma',
+          'Cumple con los controles de seguridad, calidad',
+          'Designa a quién y dónde recurrir en caso de necesitar ayuda',
+          'Hace chequeos frecuentemente',
+          'Brinda ayuda adicional mientras disminuye el seguimiento',
+        ]},
+      ],
+    },
+  };
+
+  let state = {
+    view: 'inicio', // inicio | elegir_rutina | formulario | dashboard | evolucion | detalle
+    rutinaKey: null,
+    form: null,
+    registros: [],
+    nombresConocidos: [],
+    detailId: null,
+    filtroPersona: null,
+    filtroTipo: null,
+    dashTab: 'todas', // todas | evolucion
+    loadError: null,
+  };
+
+  function uid(){ return 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+  function todayISO(){ return new Date().toISOString().slice(0,10); }
+  function fmtDate(iso){ if(!iso) return ''; const [y,m,d]=iso.split('-'); return `${d}/${m}/${y}`; }
+  function esc(s){ const d=document.createElement('div'); d.textContent = s==null?'':s; return d.innerHTML; }
+
+  function newForm(tipo, rutinaKey){
+    return {
+      id: uid(),
+      tipo, // 'feedback' | 'rutina'
+      rutinaKey: rutinaKey || null,
+      fecha: todayISO(),
+      sector: '', evaluador: '', evaluado: '', operacion: '', turno: '',
+      itemValores: {}, // key `${catIdx}_${itemIdx}` -> valor (bool o número)
+      itemObs: {},
+      obsAbiertas: {},
+      verificacionFinal: null,
+      sica: { s:'', i:'', c:'', a:'' },
+      extra: { resumen:'', aprendizajes:'', oportunidades:'' },
+      acciones: [],
+    };
+  }
+
+  async function loadRegistros(){
+    try{
+      const res = await fetch(`${API_URL}/confirmaciones`);
+      if(!res.ok){
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Error ${res.status}`);
+      }
+      const data = await res.json();
+      state.registros = data || []; state.loadError = null;
+      const nombres = new Set();
+      state.registros.forEach(r => { if(r.evaluado) nombres.add(r.evaluado); });
+      state.nombresConocidos = Array.from(nombres).sort();
+    }catch(err){
+      state.registros = []; state.loadError = err.message;
+    }
+    render();
+  }
+
+  async function guardarRegistro(row){
+    try{
+      const res = await fetch(`${API_URL}/confirmaciones`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(row),
+      });
+      if(!res.ok){
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Error ${res.status}`);
+      }
+      return true;
+    }catch(err){
+      alert('No se pudo guardar: ' + err.message);
+      return false;
+    }
+  }
+  async function actualizarRegistro(id, patch){
+    try{
+      const res = await fetch(`${API_URL}/confirmaciones/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if(!res.ok){
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Error ${res.status}`);
+      }
+      return true;
+    }catch(err){
+      alert('No se pudo actualizar: ' + err.message);
+      return false;
+    }
+  }
+  async function borrarRegistro(id){
+    try{
+      const res = await fetch(`${API_URL}/confirmaciones/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if(!res.ok){
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Error ${res.status}`);
+      }
+      return true;
+    }catch(err){
+      alert('No se pudo eliminar: ' + err.message);
+      return false;
+    }
+  }
+
+  const BANNER_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5" y="3" width="14" height="18" rx="2"/>
+    <path d="M9 3h6v2a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V3z" fill="#fff" stroke="none"/>
+    <path d="M8.5 11.5l1.5 1.5 3-3"/>
+    <path d="M8.5 16.5l1.5 1.5 3-3"/>
+  </svg>`;
+
+  function bannerHTML(accentColor){
+    const accentStyle = accentColor ? ` style="--dte-accent:${accentColor}"` : '';
+    return `
+      <div class="dte-banner"${accentStyle}>
+        <div class="rc-banner-inner">
+          <div class="rc-banner-icon-wrap">
+            <div class="rc-banner-bar"></div>
+            <div class="rc-banner-icon">${BANNER_ICON_SVG}</div>
+          </div>
+          <div class="rc-banner-text">
+            <div class="rc-banner-eyebrow"><span class="brand">Escorial</span><span class="sep">|</span><span class="sub">Mejora Continua</span></div>
+            <h1 class="rc-banner-title">Confirmación de Rutinas</h1>
+            <p class="rc-banner-sub">Registro y seguimiento de cumplimiento de rutinas operativas</p>
+          </div>
+          <div class="rc-banner-logos">
+            <img class="rc-banner-escorial-logo" src="${LOGO_SRC}" alt="Escorial"/>
+            <div class="rc-banner-logo-divider"></div>
+            <div class="rc-banner-spe">
+              <img src="${SPE_LOGO_SRC}" alt="SPE"/>
+              <div class="rc-banner-spe-text">Sistema de<br/>Producción<br/>Escorial</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function contextoHTML(texto, color){
+    if(!texto) return '';
+    const style = color ? ` style="color:${color};"` : '';
+    return `<p class="dte-sub" style="margin:-10px 0 18px;color:var(--ink-soft);">${esc(texto)}</p>`;
+  }
+
+  function render(){
+    if(state.view === 'inicio') return renderInicio();
+    if(state.view === 'elegir_rutina') return renderElegirRutina();
+    if(state.view === 'formulario') return renderFormulario();
+    if(state.view === 'dashboard') return renderDashboard();
+    if(state.view === 'detalle') return renderDetalle();
+  }
+
+  // ── Inicio ──────────────────────────────────────────────────────────
+  function renderInicio(){
+    root.innerHTML = `
+      ${bannerHTML()}
+      ${contextoHTML('¿Qué querés registrar?')}
+      <div class="rc-choice-cards">
+        <button class="rc-big-choice" id="btnFeedback">
+          <h3>Solo un feedback</h3>
+          <p>Una devolución puntual y aislada. Se resuelve con el modelo SICA (Situación · Impacto · Causa · Acción) y listo.</p>
+        </button>
+        <button class="rc-big-choice" id="btnRutina">
+          <h3>Confirmación de rutina</h3>
+          <p>Elegís cuál de las 8 rutinas confirmás, completás el formulario específico y cierra igual con feedback SICA.</p>
+        </button>
+      </div>
+      <button class="dte-btn dte-btn-ghost dte-btn-block" id="btnVerDashboard" style="margin-top:18px">Ver registros guardados</button>
+    `;
+    document.getElementById('btnFeedback').onclick = () => { state.form = newForm('feedback'); state.view='formulario'; render(); };
+    document.getElementById('btnRutina').onclick = () => { state.view='elegir_rutina'; render(); };
+    document.getElementById('btnVerDashboard').onclick = () => { state.view='dashboard'; render(); };
+  }
+
+  // ── Elegir rutina ───────────────────────────────────────────────────
+  function renderElegirRutina(){
+    const cards = Object.keys(RUTINAS).map(key => {
+      const r = RUTINAS[key];
+      return `
+        <button class="rc-routine-card" data-key="${key}" style="border-left-color:${r.color.ink};background:${r.color.bg};">
+          <div class="rc-routine-code" style="color:${r.color.ink};opacity:0.75;">${r.codigo}</div>
+          <div class="rc-routine-name" style="color:${r.color.ink};">${esc(r.nombre)}</div>
+          <div class="rc-routine-tipo" style="color:${r.color.ink};opacity:0.75;">${r.tipo === 'checklist' ? 'Checklist Sí/No' : 'Puntaje por ítem'}</div>
+        </button>
+      `;
+    }).join('');
+    root.innerHTML = `
+      ${bannerHTML()}
+      ${contextoHTML('Elegí cuál de las 8 rutinas vas a confirmar')}
+      <div class="rc-routine-grid">${cards}</div>
+      <div class="dte-nav" style="margin-top:18px">
+        <button class="dte-btn dte-btn-ghost" id="btnBack">← Volver</button>
+      </div>
+    `;
+    document.getElementById('btnBack').onclick = () => { state.view='inicio'; render(); };
+    root.querySelectorAll('.rc-routine-card').forEach(el => {
+      el.onclick = () => {
+        const key = el.dataset.key;
+        state.rutinaKey = key;
+        state.form = newForm('rutina', key);
+        state.view = 'formulario';
+        render();
+      };
+    });
+  }
+
+  // ── Autocompletado de nombres ──────────────────────────────────────
+  function autocompleteInput(id, value, placeholder){
+    return `
+      <div class="rc-autocomplete-wrap">
+        <input class="dte-input" id="${id}" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off"/>
+        <div class="rc-autocomplete-list" id="${id}_list" style="display:none"></div>
+      </div>
+    `;
+  }
+  function wireAutocomplete(id, onPick){
+    const input = document.getElementById(id);
+    const list = document.getElementById(id + '_list');
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      onPick.setter(input.value);
+      if(!q){ list.style.display = 'none'; return; }
+      const matches = state.nombresConocidos.filter(n => n.toLowerCase().includes(q)).slice(0,6);
+      if(matches.length === 0){ list.style.display = 'none'; return; }
+      list.innerHTML = matches.map(n => `<div class="rc-autocomplete-opt">${esc(n)}</div>`).join('');
+      list.style.display = 'block';
+      list.querySelectorAll('.rc-autocomplete-opt').forEach((opt, i) => {
+        opt.onclick = () => { input.value = matches[i]; onPick.setter(matches[i]); list.style.display='none'; };
+      });
+    });
+    input.addEventListener('blur', () => setTimeout(() => { list.style.display = 'none'; }, 150));
+  }
+
+  // ── Formulario ──────────────────────────────────────────────────────
+  function renderFormulario(){
+    const f = state.form;
+    const rutina = f.rutinaKey ? RUTINAS[f.rutinaKey] : null;
+
+    let headerFields = `
+      <div class="dte-row2">
+        <div class="dte-field">
+          <label class="dte-label">${rutina ? rutina.rolEvaluador : 'Evaluador / quien da el feedback'}</label>
+          ${autocompleteInput('fEvaluador', f.evaluador, 'Nombre')}
+        </div>
+        <div class="dte-field">
+          <label class="dte-label">${rutina ? rutina.rolEvaluado : 'Evaluado'}</label>
+          ${autocompleteInput('fEvaluado', f.evaluado, 'Nombre')}
+        </div>
+      </div>
+      <div class="dte-row2">
+        <div class="dte-field">
+          <label class="dte-label">Sector</label>
+          <input class="dte-input" id="fSector" value="${esc(f.sector)}" placeholder="Ej: Armado Camisa"/>
+        </div>
+        <div class="dte-field">
+          <label class="dte-label">Fecha</label>
+          <input class="dte-input" type="date" id="fFecha" value="${f.fecha}"/>
+        </div>
+      </div>
+    `;
+    if(rutina && rutina.pideOperacion){
+      headerFields += `
+        <div class="dte-row2">
+          <div class="dte-field">
+            <label class="dte-label">Operación</label>
+            <input class="dte-input" id="fOperacion" value="${esc(f.operacion)}" placeholder="Operación / máquina"/>
+          </div>
+          <div class="dte-field">
+            <label class="dte-label">Turno</label>
+            <input class="dte-input" id="fTurno" value="${esc(f.turno)}" placeholder="Ej: Mañana"/>
+          </div>
+        </div>
+      `;
+    }
+
+    let categoriasHTML = '';
+    if(rutina){
+      categoriasHTML = rutina.categorias.map((cat, ci) => {
+        const itemsHTML = cat.items.map((item, ii) => {
+          const key = `${ci}_${ii}`;
+          const texto = rutina.tipo === 'checklist' ? item : item.t;
+          const max = rutina.tipo === 'puntaje' ? item.max : null;
+          const val = f.itemValores[key];
+          const obsOpen = f.obsAbiertas[key];
+          let control = '';
+          if(rutina.tipo === 'checklist'){
+            control = `
+              <div class="rc-sino-group" data-key="${key}">
+                <button type="button" class="rc-sino-btn si ${val===true?'active':''}" data-v="si">Sí</button>
+                <button type="button" class="rc-sino-btn no ${val===false?'active':''}" data-v="no">No</button>
+              </div>
+            `;
+          }else{
+            const btns = [];
+            for(let v=0; v<=max; v++){
+              btns.push(`<button type="button" class="rc-score-btn ${val===v?'active':''}" data-v="${v}">${v}</button>`);
+            }
+            control = `<div class="rc-score-group" data-key="${key}">${btns.join('')}</div>`;
+          }
+          return `
+            <div class="rc-item-row">
+              <span class="rc-item-text">${esc(texto)}<span class="rc-obs-toggle" data-key="${key}">${obsOpen ? 'ocultar nota' : '+ nota'}</span>
+                ${obsOpen ? `<textarea class="dte-textarea rc-obs-input" data-obs-key="${key}" placeholder="Observación (opcional)">${esc(f.itemObs[key]||'')}</textarea>` : ''}
+              </span>
+              ${control}
+            </div>
+          `;
+        }).join('');
+        return `<div class="rc-cat-block"><div class="rc-cat-title pastel" style="background:${rutina.color.bg};color:${rutina.color.ink};">${esc(cat.nombre)}</div>${itemsHTML}</div>`;
+      }).join('');
+
+      if(rutina.preguntaFinal){
+        categoriasHTML += `
+          <div class="rc-final-q">
+            <label class="dte-label">${esc(rutina.preguntaFinal)}</label>
+            <div class="rc-sino-group" data-key="final" style="margin-top:8px">
+              <button type="button" class="rc-sino-btn si ${f.verificacionFinal==='si'?'active':''}" data-v="si">Sí</button>
+              <button type="button" class="rc-sino-btn no ${f.verificacionFinal==='no'?'active':''}" data-v="no">No</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const sicaHTML = `
+      <div class="dte-panel">
+        <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:14px;">Feedback SICA</div>
+        <div class="rc-sica-grid">
+          <div><label class="dte-label"><span class="rc-sica-label">S</span>Situación — oportunidad de mejora</label>
+            <textarea class="dte-textarea" id="fSicaS">${esc(f.sica.s)}</textarea></div>
+          <div><label class="dte-label"><span class="rc-sica-label">I</span>Impacto de la situación observada</label>
+            <textarea class="dte-textarea" id="fSicaI">${esc(f.sica.i)}</textarea></div>
+          <div><label class="dte-label"><span class="rc-sica-label">C</span>Causa — motivos que originan lo observado</label>
+            <textarea class="dte-textarea" id="fSicaC">${esc(f.sica.c)}</textarea></div>
+          <div><label class="dte-label"><span class="rc-sica-label">A</span>Acciones para mejorar la situación</label>
+            <textarea class="dte-textarea" id="fSicaA">${esc(f.sica.a)}</textarea></div>
+        </div>
+      </div>
+    `;
+
+    let extraHTML = '';
+    if(rutina && rutina.extra){
+      extraHTML = `
+        <div class="dte-panel">
+          <div class="dte-field">
+            <label class="dte-label">Resumen de feedback — retroalimentación sobre la ejecución</label>
+            <textarea class="dte-textarea" id="fExtraResumen">${esc(f.extra.resumen)}</textarea>
+          </div>
+          <div class="dte-field">
+            <label class="dte-label">Aprendizajes para la siguiente sesión</label>
+            <textarea class="dte-textarea" id="fExtraAprendizajes">${esc(f.extra.aprendizajes)}</textarea>
+          </div>
+          <div class="dte-field">
+            <label class="dte-label">Oportunidades de mejora</label>
+            <textarea class="dte-textarea" id="fExtraOportunidades">${esc(f.extra.oportunidades)}</textarea>
+          </div>
+        </div>
+      `;
+    }
+
+    const accionesHTML = `
+      <div class="dte-panel">
+        <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:12px;">Acciones registradas</div>
+        <div id="accionesList">${renderAccionesEdit(f.acciones)}</div>
+        <button type="button" class="dte-btn dte-btn-ghost" id="btnAddAccion">+ Agregar acción</button>
+      </div>
+    `;
+
+    root.innerHTML = `
+      ${bannerHTML(rutina ? rutina.color.ink : null)}
+      ${contextoHTML(rutina ? `${rutina.codigo} · ${rutina.nombre}` : 'Feedback aislado (SICA)', rutina ? rutina.color.ink : null)}
+      <div class="dte-panel">${headerFields}</div>
+      ${categoriasHTML ? `<div class="dte-panel">${categoriasHTML}</div>` : ''}
+      ${sicaHTML}
+      ${extraHTML}
+      ${accionesHTML}
+      <div class="dte-nav">
+        <button class="dte-btn dte-btn-ghost" id="btnCancel">Cancelar</button>
+        <button class="dte-btn dte-btn-primary" id="btnGuardar">Guardar</button>
+      </div>
+    `;
+
+    wireAutocomplete('fEvaluador', { setter: (v) => f.evaluador = v });
+    wireAutocomplete('fEvaluado', { setter: (v) => f.evaluado = v });
+    document.getElementById('fSector').oninput = (e) => f.sector = e.target.value;
+    document.getElementById('fFecha').onchange = (e) => f.fecha = e.target.value;
+    if(document.getElementById('fOperacion')) document.getElementById('fOperacion').oninput = (e) => f.operacion = e.target.value;
+    if(document.getElementById('fTurno')) document.getElementById('fTurno').oninput = (e) => f.turno = e.target.value;
+    document.getElementById('fSicaS').oninput = (e) => f.sica.s = e.target.value;
+    document.getElementById('fSicaI').oninput = (e) => f.sica.i = e.target.value;
+    document.getElementById('fSicaC').oninput = (e) => f.sica.c = e.target.value;
+    document.getElementById('fSicaA').oninput = (e) => f.sica.a = e.target.value;
+    if(document.getElementById('fExtraResumen')){
+      document.getElementById('fExtraResumen').oninput = (e) => f.extra.resumen = e.target.value;
+      document.getElementById('fExtraAprendizajes').oninput = (e) => f.extra.aprendizajes = e.target.value;
+      document.getElementById('fExtraOportunidades').oninput = (e) => f.extra.oportunidades = e.target.value;
+    }
+
+    root.querySelectorAll('.rc-sino-group').forEach(grp => {
+      grp.querySelectorAll('button').forEach(btn => {
+        btn.onclick = () => {
+          const key = grp.dataset.key;
+          const v = btn.dataset.v === 'si';
+          if(key === 'final'){ f.verificacionFinal = btn.dataset.v; }
+          else { f.itemValores[key] = v; }
+          render();
+        };
+      });
+    });
+    root.querySelectorAll('.rc-score-group').forEach(grp => {
+      grp.querySelectorAll('button').forEach(btn => {
+        btn.onclick = () => { f.itemValores[grp.dataset.key] = parseInt(btn.dataset.v,10); render(); };
+      });
+    });
+    root.querySelectorAll('.rc-obs-toggle').forEach(t => {
+      t.onclick = () => { const k = t.dataset.key; f.obsAbiertas[k] = !f.obsAbiertas[k]; render(); };
+    });
+    root.querySelectorAll('[data-obs-key]').forEach(ta => {
+      ta.oninput = (e) => { f.itemObs[ta.dataset.obsKey] = e.target.value; };
+    });
+
+    wireAcciones(f);
+
+    document.getElementById('btnCancel').onclick = () => {
+      if(confirm('¿Descartar este registro?')){ state.view = f.tipo==='rutina' ? 'elegir_rutina' : 'inicio'; render(); }
+    };
+    document.getElementById('btnGuardar').onclick = () => guardar(f, rutina);
+  }
+
+  function renderAccionesEdit(acciones){
+    if(acciones.length === 0) return `<p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Sin acciones cargadas todavía.</p>`;
+    return acciones.map((a, i) => `
+      <div class="rc-accion-row" data-i="${i}">
+        <input class="dte-input rc-accion-texto" data-accion-texto="${i}" value="${esc(a.texto)}" placeholder="Descripción de la acción"/>
+        <select class="rc-accion-estado estado-${a.estado}" data-accion-estado="${i}">
+          <option value="abierta" ${a.estado==='abierta'?'selected':''}>Abierta</option>
+          <option value="en_proceso" ${a.estado==='en_proceso'?'selected':''}>En proceso</option>
+          <option value="cerrada" ${a.estado==='cerrada'?'selected':''}>Cerrada</option>
+        </select>
+        <button type="button" class="rc-accion-del" data-accion-del="${i}">✕</button>
+      </div>
+    `).join('');
+  }
+
+  function wireAcciones(f){
+    document.getElementById('btnAddAccion').onclick = () => {
+      f.acciones.push({ id: uid(), texto: '', estado: 'abierta' });
+      render();
+    };
+    root.querySelectorAll('[data-accion-texto]').forEach(inp => {
+      inp.oninput = (e) => { f.acciones[parseInt(inp.dataset.accionTexto,10)].texto = e.target.value; };
+    });
+    root.querySelectorAll('[data-accion-estado]').forEach(sel => {
+      sel.onchange = (e) => {
+        f.acciones[parseInt(sel.dataset.accionEstado,10)].estado = e.target.value;
+        sel.className = 'rc-accion-estado estado-' + e.target.value;
+      };
+    });
+    root.querySelectorAll('[data-accion-del]').forEach(btn => {
+      btn.onclick = () => { f.acciones.splice(parseInt(btn.dataset.accionDel,10),1); render(); };
+    });
+  }
+
+  function calcularPuntaje(f, rutina){
+    if(!rutina) return { obtenido: null, maximo: null };
+    let obtenido = 0, maximo = 0;
+    rutina.categorias.forEach((cat, ci) => {
+      cat.items.forEach((item, ii) => {
+        const key = `${ci}_${ii}`;
+        if(rutina.tipo === 'checklist'){
+          maximo += 1;
+          if(f.itemValores[key] === true) obtenido += 1;
+        }else{
+          maximo += item.max;
+          obtenido += (f.itemValores[key] || 0);
+        }
+      });
+    });
+    return { obtenido, maximo };
+  }
+
+  async function guardar(f, rutina){
+    if(!f.evaluado){ alert('Ingresá quién es la persona evaluada.'); return; }
+    const { obtenido, maximo } = calcularPuntaje(f, rutina);
+    const items = [];
+    if(rutina){
+      rutina.categorias.forEach((cat, ci) => {
+        cat.items.forEach((item, ii) => {
+          const key = `${ci}_${ii}`;
+          items.push({
+            categoria: cat.nombre,
+            item: rutina.tipo==='checklist' ? item : item.t,
+            valor: f.itemValores[key] ?? null,
+            max: rutina.tipo==='puntaje' ? item.max : 1,
+            observacion: f.itemObs[key] || '',
+          });
+        });
+      });
+    }
+    const row = {
+      id: f.id,
+      tipo: f.tipo,
+      rutina_codigo: rutina ? rutina.codigo : null,
+      rutina_nombre: rutina ? rutina.nombre : null,
+      fecha: f.fecha,
+      sector: f.sector || null,
+      evaluador: f.evaluador || null,
+      evaluado: f.evaluado,
+      operacion: f.operacion || null,
+      turno: f.turno || null,
+      items: items,
+      puntaje_obtenido: obtenido,
+      puntaje_maximo: maximo,
+      verificacion_final: f.verificacionFinal,
+      sica_situacion: f.sica.s || null,
+      sica_impacto: f.sica.i || null,
+      sica_causa: f.sica.c || null,
+      sica_accion: f.sica.a || null,
+      resumen_feedback: f.extra.resumen || null,
+      aprendizajes: f.extra.aprendizajes || null,
+      oportunidades_mejora: f.extra.oportunidades || null,
+      acciones: f.acciones,
+    };
+    const ok = await guardarRegistro(row);
+    if(!ok) return;
+    state.view = 'dashboard';
+    state.form = null;
+    await loadRegistros();
+  }
+
+  // ── Dashboard ───────────────────────────────────────────────────────
+  function renderDashboard(){
+    const errorBanner = state.loadError
+      ? `<div class="dte-alert">⚠ No se pudo conectar con la API: ${esc(state.loadError)}. Revisá API_URL en app.js y que el Worker de Cloudflare esté desplegado y con el secreto DATABASE_URL cargado.</div>`
+      : '';
+
+    const tabsHTML = `
+      <div class="rc-tabs">
+        <button class="rc-tab ${state.dashTab==='todas'?'active':''}" id="tabTodas">Todas</button>
+        <button class="rc-tab ${state.dashTab==='evolucion'?'active':''}" id="tabEvolucion">Evolución por persona</button>
+      </div>
+    `;
+
+    let body = '';
+    let tablaParaDescargar = [];
+
+    if(state.dashTab === 'todas'){
+      if(state.registros.length === 0){
+        body = `<div class="dte-empty">Todavía no hay registros cargados.</div>`;
+      }else{
+        body = state.registros.map(r => timelineItemHTML(r)).join('');
+        tablaParaDescargar = state.registros;
+      }
+    }else{
+      const tipoOpciones = Object.keys(RUTINAS).map(k => `<option value="${k}" ${state.filtroTipo===k?'selected':''}>${RUTINAS[k].codigo} · ${RUTINAS[k].nombre}</option>`).join('');
+      const registrosPorTipo = !state.filtroTipo ? state.registros
+        : state.filtroTipo === 'FEEDBACK' ? state.registros.filter(r => r.tipo === 'feedback')
+        : state.registros.filter(r => r.rutina_codigo === RUTINAS[state.filtroTipo].codigo);
+
+      const nombresPorTipo = Array.from(new Set(registrosPorTipo.map(r => r.evaluado).filter(Boolean))).sort();
+      const personaOpciones = nombresPorTipo.map(n => `<option value="${esc(n)}" ${state.filtroPersona===n?'selected':''}>${esc(n)}</option>`).join('');
+
+      body = `
+        <div class="rc-filter-row">
+          <div class="dte-field">
+            <label class="dte-label">Tipo de práctica</label>
+            <select class="dte-select" id="selTipo">
+              <option value="">Todas las prácticas</option>
+              <option value="FEEDBACK" ${state.filtroTipo==='FEEDBACK'?'selected':''}>Feedback aislado</option>
+              ${tipoOpciones}
+            </select>
+          </div>
+          <div class="dte-field">
+            <label class="dte-label">Persona</label>
+            <select class="dte-select" id="selPersona">
+              <option value="">Elegí una persona…</option>
+              ${personaOpciones}
+            </select>
+          </div>
+        </div>
+      `;
+
+      const filtrados = state.filtroPersona ? registrosPorTipo.filter(r => r.evaluado === state.filtroPersona) : [];
+      if(state.filtroPersona){
+        const abiertas = filtrados.reduce((n,r)=> n + (r.acciones||[]).filter(a=>a.estado!=='cerrada').length, 0);
+        const cerradas = filtrados.reduce((n,r)=> n + (r.acciones||[]).filter(a=>a.estado==='cerrada').length, 0);
+        body += `
+          <div class="dte-stats">
+            <div class="dte-stat"><div class="dte-stat-n">${filtrados.length}</div><div class="dte-stat-l">Registros</div></div>
+            <div class="dte-stat"><div class="dte-stat-n" style="color:var(--orange-soft-ink)">${abiertas}</div><div class="dte-stat-l">Acciones abiertas/proceso</div></div>
+            <div class="dte-stat"><div class="dte-stat-n" style="color:var(--green-soft-ink)">${cerradas}</div><div class="dte-stat-l">Acciones cerradas</div></div>
+          </div>
+          ${filtrados.length ? filtrados.map(r => timelineItemHTML(r)).join('') : `<div class="dte-empty">Sin registros para esta persona.</div>`}
+        `;
+        tablaParaDescargar = filtrados;
+      }
+    }
+
+    const toolbarHTML = tablaParaDescargar.length ? `<div class="rc-toolbar"><button class="dte-btn dte-btn-ghost" id="btnCSV">Descargar tabla (CSV)</button></div>` : '';
+
+    root.innerHTML = `
+      ${bannerHTML()}
+      ${contextoHTML('Registros guardados de rutinas y feedback')}
+      ${errorBanner}
+      <button class="dte-btn dte-btn-primary dte-btn-block dte-new-btn" id="btnNuevo">+ Nuevo registro</button>
+      ${tabsHTML}
+      ${toolbarHTML}
+      <div id="dashBody">${body}</div>
+      <p class="dte-share-note">Registro compartido — visible para todos los que usan esta app.</p>
+    `;
+
+    document.getElementById('btnNuevo').onclick = () => { state.view='inicio'; render(); };
+    document.getElementById('tabTodas').onclick = () => { state.dashTab='todas'; render(); };
+    document.getElementById('tabEvolucion').onclick = () => { state.dashTab='evolucion'; render(); };
+    if(document.getElementById('selTipo')){
+      document.getElementById('selTipo').onchange = (e) => { state.filtroTipo = e.target.value || null; state.filtroPersona = null; render(); };
+    }
+    if(document.getElementById('selPersona')){
+      document.getElementById('selPersona').onchange = (e) => { state.filtroPersona = e.target.value || null; render(); };
+    }
+    if(document.getElementById('btnCSV')){
+      document.getElementById('btnCSV').onclick = () => descargarCSV(tablaParaDescargar);
+    }
+    root.querySelectorAll('.rc-timeline-item').forEach(el => {
+      el.onclick = () => { state.detailId = el.dataset.id; state.view = 'detalle'; render(); };
+    });
+  }
+
+  function descargarCSV(registros){
+    const headers = ['Fecha','Tipo de práctica','Evaluado','Evaluador','Sector','Puntaje obtenido','Puntaje máximo','Acciones abiertas','Acciones en proceso','Acciones cerradas'];
+    const filas = registros.map(r => {
+      const acciones = r.acciones || [];
+      return [
+        fmtDate(r.fecha),
+        r.tipo === 'feedback' ? 'Feedback aislado' : `${r.rutina_codigo} - ${r.rutina_nombre}`,
+        r.evaluado || '', r.evaluador || '', r.sector || '',
+        r.puntaje_obtenido ?? '', r.puntaje_maximo ?? '',
+        acciones.filter(a=>a.estado==='abierta').length,
+        acciones.filter(a=>a.estado==='en_proceso').length,
+        acciones.filter(a=>a.estado==='cerrada').length,
+      ];
+    });
+    const csvEsc = (v) => `"${String(v).replace(/"/g,'""')}"`;
+    const csv = [headers, ...filas].map(row => row.map(csvEsc).join(',')).join('\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `confirmaciones_${todayISO()}.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function rutinaColorFor(r){
+    if(r.rutina_codigo){
+      const key = Object.keys(RUTINAS).find(k => RUTINAS[k].codigo === r.rutina_codigo);
+      if(key) return RUTINAS[key].color;
+    }
+    return { bg: '#F1EFE8', ink: '#5F5E5A' };
+  }
+
+  function timelineItemHTML(r){
+    const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
+    const acciones = r.acciones || [];
+    const pendientes = acciones.filter(a => a.estado !== 'cerrada').length;
+    const color = rutinaColorFor(r);
+    return `
+      <div class="rc-timeline-item" data-id="${r.id}" style="border-left-color:${color.ink};">
+        <div class="rc-timeline-top">
+          <span class="rc-timeline-rutina">${esc(r.evaluado) || '—'}</span>
+          <span class="rc-timeline-date">${fmtDate(r.fecha)}</span>
+        </div>
+        <span class="rc-timeline-tag" style="background:${color.bg};color:${color.ink};">${r.tipo === 'feedback' ? 'Feedback aislado' : esc(r.rutina_nombre)}</span>
+        <div class="rc-timeline-meta">
+          ${esc(r.sector) || 'sin sector'}
+          ${pct!==null ? ` · Puntaje ${r.puntaje_obtenido}/${r.puntaje_maximo} (${pct}%)` : ''}
+          ${acciones.length ? ` · ${acciones.length} acción(es)${pendientes ? `, ${pendientes} pendiente(s)` : ''}` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  // ── Detalle ─────────────────────────────────────────────────────────
+  function renderDetalle(){
+    const r = state.registros.find(x => x.id === state.detailId);
+    if(!r){ state.view = 'dashboard'; return render(); }
+    const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
+    const pctClass = pct===null ? '' : (pct>=80?'good':pct>=50?'mid':'low');
+
+    const itemsHTML = (r.items||[]).length ? `
+      <div class="dte-panel">
+        ${groupByCategoria(r.items).map(g => `
+          <div class="rc-cat-block">
+            <div class="rc-cat-title">${esc(g.categoria)}</div>
+            ${g.items.map(it => `
+              <div class="rc-item-row">
+                <span class="rc-item-text">${esc(it.item)}${it.observacion ? `<div class="dte-detail-obs">${esc(it.observacion)}</div>` : ''}</span>
+                <span class="dte-badge ${it.valor===true||((typeof it.valor==='number')&&it.valor===it.max)?'n1':''}" style="font-size:12px;">${typeof it.valor==='boolean' ? (it.valor?'Sí':'No') : (it.valor==null?'—':`${it.valor}/${it.max}`)}</span>
+              </div>
+            `).join('')}
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const finalQ = r.verificacion_final ? `
+      <div class="rc-final-q"><b>${r.verificacion_final === 'si' ? '✓ Personal capacitado para operar solo' : '✗ Todavía no capacitado para operar solo'}</b></div>
+    ` : '';
+
+    const sicaHTML = `
+      <div class="dte-panel">
+        <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:12px;">Feedback SICA</div>
+        ${r.sica_situacion ? `<p><b>S:</b> ${esc(r.sica_situacion)}</p>` : ''}
+        ${r.sica_impacto ? `<p><b>I:</b> ${esc(r.sica_impacto)}</p>` : ''}
+        ${r.sica_causa ? `<p><b>C:</b> ${esc(r.sica_causa)}</p>` : ''}
+        ${r.sica_accion ? `<p><b>A:</b> ${esc(r.sica_accion)}</p>` : ''}
+      </div>
+    `;
+
+    const extraHTML = (r.resumen_feedback || r.aprendizajes || r.oportunidades_mejora) ? `
+      <div class="dte-panel">
+        ${r.resumen_feedback ? `<p><b>Resumen de feedback:</b> ${esc(r.resumen_feedback)}</p>` : ''}
+        ${r.aprendizajes ? `<p><b>Aprendizajes:</b> ${esc(r.aprendizajes)}</p>` : ''}
+        ${r.oportunidades_mejora ? `<p><b>Oportunidades de mejora:</b> ${esc(r.oportunidades_mejora)}</p>` : ''}
+      </div>
+    ` : '';
+
+    const acciones = r.acciones || [];
+    const accionesHTML = `
+      <div class="dte-panel">
+        <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:12px;">Acciones</div>
+        ${acciones.length === 0 ? `<p style="font-size:12.5px;color:var(--ink-soft);">Sin acciones registradas.</p>` : acciones.map((a,i) => `
+          <div class="rc-accion-row">
+            <span class="rc-accion-texto" style="font-size:13px;">${esc(a.texto)}</span>
+            <select class="rc-accion-estado estado-${a.estado}" data-i="${i}">
+              <option value="abierta" ${a.estado==='abierta'?'selected':''}>Abierta</option>
+              <option value="en_proceso" ${a.estado==='en_proceso'?'selected':''}>En proceso</option>
+              <option value="cerrada" ${a.estado==='cerrada'?'selected':''}>Cerrada</option>
+            </select>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    root.innerHTML = `
+      ${bannerHTML(r.tipo==='feedback' ? null : rutinaColorFor(r).ink)}
+      ${contextoHTML(r.tipo==='feedback' ? 'Feedback aislado' : `${r.rutina_codigo} · ${r.rutina_nombre}`, r.tipo==='feedback' ? null : rutinaColorFor(r).ink)}
+      ${pct!==null ? `
+        <div class="rc-score-summary"><span class="rc-score-big">${r.puntaje_obtenido}</span><span class="rc-score-max">/ ${r.puntaje_maximo}</span></div>
+        <span class="rc-score-pct ${pctClass}">${pct}%</span>
+      ` : ''}
+      ${finalQ}
+      <div class="dte-panel">
+        <div class="dte-summary-row"><span class="dte-summary-k">${esc(r.evaluado)}</span><span class="dte-summary-v">evaluado</span></div>
+        <div class="dte-summary-row"><span class="dte-summary-k">Evaluador</span><span class="dte-summary-v">${esc(r.evaluador) || '—'}</span></div>
+        <div class="dte-summary-row"><span class="dte-summary-k">Sector</span><span class="dte-summary-v">${esc(r.sector) || '—'}</span></div>
+        <div class="dte-summary-row"><span class="dte-summary-k">Fecha</span><span class="dte-summary-v">${fmtDate(r.fecha)}</span></div>
+      </div>
+      ${itemsHTML}
+      ${sicaHTML}
+      ${extraHTML}
+      ${accionesHTML}
+      <div class="dte-nav">
+        <button class="dte-btn dte-btn-ghost" id="btnBack">← Volver</button>
+        <button class="dte-btn dte-btn-primary" id="btnDescargarForm">Descargar formulario</button>
+      </div>
+      <div class="dte-nav" style="margin-top:10px;">
+        <button class="dte-btn dte-btn-danger dte-btn-block" id="btnDelete">Eliminar registro</button>
+      </div>
+    `;
+    document.getElementById('btnBack').onclick = () => { state.view='dashboard'; render(); };
+    document.getElementById('btnDescargarForm').onclick = () => descargarFormulario(r);
+    document.getElementById('btnDelete').onclick = async () => {
+      if(!confirm('¿Eliminar este registro de forma permanente?')) return;
+      const ok = await borrarRegistro(r.id);
+      if(!ok) return;
+      state.view='dashboard'; await loadRegistros();
+    };
+    root.querySelectorAll('[data-i]').forEach(sel => {
+      sel.onchange = async (e) => {
+        const i = parseInt(sel.dataset.i,10);
+        const nuevasAcciones = acciones.slice();
+        nuevasAcciones[i] = { ...nuevasAcciones[i], estado: e.target.value };
+        sel.className = 'rc-accion-estado estado-' + e.target.value;
+        const ok = await actualizarRegistro(r.id, { acciones: nuevasAcciones });
+        if(ok) await loadRegistros();
+      };
+    });
+  }
+
+  function descargarFormulario(r){
+    const color = rutinaColorFor(r);
+    const itemsHTML = (r.items||[]).length ? groupByCategoria(r.items).map(g => `
+      <table class="fi-table">
+        <thead><tr><th colspan="2">${esc(g.categoria)}</th></tr></thead>
+        <tbody>
+          ${g.items.map(it => `
+            <tr>
+              <td class="fi-item">${esc(it.item)}${it.observacion ? `<div class="fi-obs">Obs.: ${esc(it.observacion)}</div>` : ''}</td>
+              <td class="fi-val">${typeof it.valor==='boolean' ? (it.valor?'SÍ':'NO') : (it.valor==null?'—':`${it.valor}/${it.max}`)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `).join('') : '';
+
+    const finalQ = r.verificacion_final ? `<p class="fi-final"><b>Verificación final:</b> ${r.verificacion_final === 'si' ? 'SÍ — personal capacitado para operar solo' : 'NO — todavía no capacitado para operar solo'}</p>` : '';
+    const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
+
+    const html = `<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"/><title>${r.rutina_codigo || 'Feedback'} — ${esc(r.evaluado)}</title>
+<style>
+  @page { margin: 18mm; }
+  body{ font-family: Arial, Helvetica, sans-serif; color:#1B2733; font-size:12px; margin:0; }
+  .fi-header{ display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid ${color.ink}; padding-bottom:10px; margin-bottom:14px; }
+  .fi-title{ font-size:17px; font-weight:bold; margin:0; color:${color.ink}; }
+  .fi-sub{ font-size:11px; color:#5F5E5A; margin:2px 0 0; }
+  .fi-code{ text-align:right; font-family: monospace; font-size:11px; color:#5F5E5A; }
+  .fi-fields{ display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; margin-bottom:16px; font-size:12px; }
+  .fi-fields div{ border-bottom:1px solid #D8D4C8; padding-bottom:4px; }
+  .fi-fields b{ display:block; font-size:9.5px; text-transform:uppercase; letter-spacing:0.04em; color:#8B9187; }
+  .fi-table{ width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px; }
+  .fi-table th{ background:${color.bg}; color:${color.ink}; text-align:left; padding:6px 8px; font-size:11px; text-transform:uppercase; letter-spacing:0.03em; }
+  .fi-table td{ border-bottom:1px solid #E2E6EA; padding:6px 8px; vertical-align:top; }
+  .fi-item{ width:80%; }
+  .fi-val{ width:20%; text-align:center; font-weight:bold; white-space:nowrap; }
+  .fi-obs{ font-size:10.5px; color:#5F5E5A; margin-top:2px; font-style:italic; }
+  .fi-score{ text-align:center; margin:14px 0; font-size:20px; font-weight:bold; color:${color.ink}; }
+  .fi-final{ background:#F3F6FA; border:1px solid #2E5FA3; border-radius:6px; padding:8px 12px; margin-bottom:14px; }
+  .fi-sica{ margin-top:10px; }
+  .fi-sica div{ margin-bottom:8px; }
+  .fi-sica b{ display:inline-block; width:16px; }
+  .fi-acciones table{ width:100%; border-collapse:collapse; font-size:11.5px; }
+  .fi-acciones th{ text-align:left; background:#F1EFE8; padding:5px 8px; }
+  .fi-acciones td{ border-bottom:1px solid #E2E6EA; padding:5px 8px; }
+  @media print { .fi-noprint { display:none; } }
+</style>
+</head><body>
+  <button class="fi-noprint" onclick="window.print()" style="margin-bottom:14px;padding:8px 16px;">Imprimir / Guardar como PDF</button>
+  <div class="fi-header">
+    <div>
+      <p class="fi-title">${r.tipo === 'feedback' ? 'Feedback aislado (SICA)' : esc(r.rutina_nombre)}</p>
+      <p class="fi-sub">Escorial · Sistema de Producción Escorial (SPE)</p>
+    </div>
+    <div class="fi-code">
+      ${r.rutina_codigo ? `${r.rutina_codigo}<br/>` : ''}
+      Fecha: ${fmtDate(r.fecha)}
+    </div>
+  </div>
+  <div class="fi-fields">
+    <div><b>Evaluado</b>${esc(r.evaluado) || '—'}</div>
+    <div><b>Evaluador</b>${esc(r.evaluador) || '—'}</div>
+    <div><b>Sector</b>${esc(r.sector) || '—'}</div>
+    ${r.operacion ? `<div><b>Operación</b>${esc(r.operacion)}</div>` : ''}
+    ${r.turno ? `<div><b>Turno</b>${esc(r.turno)}</div>` : ''}
+  </div>
+  ${itemsHTML}
+  ${pct!==null ? `<p class="fi-score">Puntaje: ${r.puntaje_obtenido} / ${r.puntaje_maximo} (${pct}%)</p>` : ''}
+  ${finalQ}
+  <div class="fi-sica">
+    <p style="font-weight:bold;border-bottom:2px solid ${color.ink};padding-bottom:4px;">Feedback SICA</p>
+    ${r.sica_situacion ? `<div><b>S</b>${esc(r.sica_situacion)}</div>` : ''}
+    ${r.sica_impacto ? `<div><b>I</b>${esc(r.sica_impacto)}</div>` : ''}
+    ${r.sica_causa ? `<div><b>C</b>${esc(r.sica_causa)}</div>` : ''}
+    ${r.sica_accion ? `<div><b>A</b>${esc(r.sica_accion)}</div>` : ''}
+  </div>
+  ${(r.resumen_feedback || r.aprendizajes || r.oportunidades_mejora) ? `
+    <div class="fi-sica">
+      ${r.resumen_feedback ? `<div><b>Resumen de feedback:</b> ${esc(r.resumen_feedback)}</div>` : ''}
+      ${r.aprendizajes ? `<div><b>Aprendizajes:</b> ${esc(r.aprendizajes)}</div>` : ''}
+      ${r.oportunidades_mejora ? `<div><b>Oportunidades de mejora:</b> ${esc(r.oportunidades_mejora)}</div>` : ''}
+    </div>
+  ` : ''}
+  ${(r.acciones && r.acciones.length) ? `
+    <div class="fi-acciones">
+      <p style="font-weight:bold;border-bottom:2px solid ${color.ink};padding-bottom:4px;">Acciones registradas</p>
+      <table>
+        <thead><tr><th>Acción</th><th>Estado</th></tr></thead>
+        <tbody>${r.acciones.map(a => `<tr><td>${esc(a.texto)}</td><td>${a.estado === 'abierta' ? 'Abierta' : a.estado==='en_proceso' ? 'En proceso' : 'Cerrada'}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>
+  ` : ''}
+</body></html>`;
+
+    const win = window.open('', '_blank');
+    if(!win){ alert('El navegador bloqueó la ventana nueva. Habilitá los popups para este sitio y volvé a intentar.'); return; }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
+
+  function groupByCategoria(items){
+    const map = {};
+    const order = [];
+    items.forEach(it => {
+      if(!map[it.categoria]){ map[it.categoria] = []; order.push(it.categoria); }
+      map[it.categoria].push(it);
+    });
+    return order.map(c => ({ categoria: c, items: map[c] }));
+  }
+
+  loadRegistros();
+})();
