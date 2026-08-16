@@ -17,7 +17,7 @@
   // hay que cambiar tipo:'puntaje' y agregar max a cada ítem de este objeto.
   const RUTINAS = {
     CDP: {
-      codigo: 'FR-MCO-008', nombre: 'Confirmación de Procesos (CDP)', tipo: 'checklist',
+      codigo: 'FR-MCO-008', rev: '01', nombre: 'Confirmación de Procesos (CDP)', tipo: 'checklist',
       color: { bg: '#DCEEFB', ink: '#1B5A8A' },
       rolEvaluador: 'Líder', rolEvaluado: 'Operador', pideOperacion: true, pideTurno: true,
       categorias: [
@@ -50,7 +50,7 @@
       ],
     },
     CDR_CDP: {
-      codigo: 'FR-MCO-009', nombre: 'CDR de CDP', tipo: 'puntaje',
+      codigo: 'FR-MCO-009', rev: '00', nombre: 'CDR de CDP', tipo: 'puntaje',
       color: { bg: '#DFF5EC', ink: '#1B7A5C' },
       rolEvaluador: 'Observador', rolEvaluado: 'Líder',
       categorias: [
@@ -77,7 +77,7 @@
       ],
     },
     CDR_5MIN: {
-      codigo: 'FR-MCO-011', nombre: "CDR de Reunión de 5'", tipo: 'puntaje',
+      codigo: 'FR-MCO-011', rev: '00', nombre: "CDR de Reunión de 5'", tipo: 'puntaje',
       color: { bg: '#FDF2D8', ink: '#9A6B0C' },
       rolEvaluador: 'Observador', rolEvaluado: 'Líder',
       categorias: [
@@ -106,7 +106,7 @@
       ],
     },
     CDR_RDP: {
-      codigo: 'FR-MCO-012', nombre: 'CDR de RDP (Resolución de Problemas)', tipo: 'puntaje',
+      codigo: 'FR-MCO-012', rev: '01', nombre: 'CDR de RDP (Resolución de Problemas)', tipo: 'puntaje',
       color: { bg: '#EDE3FB', ink: '#6B3FA0' },
       rolEvaluador: 'Observador', rolEvaluado: 'Líder',
       categorias: [
@@ -135,7 +135,7 @@
       ],
     },
     CDR_5S: {
-      codigo: 'FR-MCO-013', nombre: 'CDR de 5S', tipo: 'puntaje',
+      codigo: 'FR-MCO-013', rev: '00', nombre: 'CDR de 5S', tipo: 'puntaje',
       color: { bg: '#E3F7DD', ink: '#3C7A2E' },
       rolEvaluador: 'Observador', rolEvaluado: 'Líder',
       categorias: [
@@ -159,7 +159,7 @@
       ],
     },
     CDR_ASAKAI: {
-      codigo: 'FR-MCO-014', nombre: 'CDR de ASAKAI', tipo: 'checklist', // ⚠ ver nota arriba — pendiente de confirmar
+      codigo: 'FR-MCO-014', rev: '00', nombre: 'CDR de ASAKAI', tipo: 'checklist', // ⚠ ver nota arriba — pendiente de confirmar
       color: { bg: '#FCE1EC', ink: '#A32E5C' },
       rolEvaluador: 'Evaluador', rolEvaluado: 'Líder',
       categorias: [
@@ -188,7 +188,7 @@
       ],
     },
     CDR_CDR: {
-      codigo: 'FR-MCO-015', nombre: 'CDR de CDR (confirmación al confirmador)', tipo: 'puntaje',
+      codigo: 'FR-MCO-015', rev: '00', nombre: 'CDR de CDR (confirmación al confirmador)', tipo: 'puntaje',
       color: { bg: '#E1E7FB', ink: '#3A4FA0' },
       rolEvaluador: 'Observador', rolEvaluado: 'Líder', extra: true,
       categorias: [
@@ -213,7 +213,7 @@
       ],
     },
     CDR_TJI: {
-      codigo: 'FR-MCO-017', nombre: 'CDR de Entrenamiento TJI', tipo: 'checklist',
+      codigo: 'FR-MCO-017', rev: '00', nombre: 'CDR de Entrenamiento TJI', tipo: 'checklist',
       color: { bg: '#FDE7D6', ink: '#B4590E' },
       rolEvaluador: 'Instructor', rolEvaluado: 'Operador', pideOperacion: true, pideTurno: true,
       preguntaFinal: 'Personal capacitado para realizar solo la operación',
@@ -267,7 +267,12 @@
 
   function uid(){ return 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
   function todayISO(){ return new Date().toISOString().slice(0,10); }
-  function fmtDate(iso){ if(!iso) return ''; const [y,m,d]=iso.split('-'); return `${d}/${m}/${y}`; }
+  function fmtDate(iso){
+    if(!iso) return '';
+    const soloFecha = String(iso).slice(0, 10); // corta cualquier hora/zona horaria (ej: "...T00:00:00.000Z")
+    const [y,m,d] = soloFecha.split('-');
+    return `${d}/${m}/${y}`;
+  }
   function esc(s){ const d=document.createElement('div'); d.textContent = s==null?'':s; return d.innerHTML; }
 
   function newForm(tipo, rutinaKey){
@@ -1040,97 +1045,204 @@
   }
 
   function descargarFormulario(r){
-    const color = rutinaColorFor(r);
-    const itemsHTML = (r.items||[]).length ? groupByCategoria(r.items).map(g => `
-      <table class="fi-table">
-        <thead><tr><th colspan="2">${esc(g.categoria)}</th></tr></thead>
-        <tbody>
-          ${g.items.map(it => `
-            <tr>
-              <td class="fi-item">${esc(it.item)}${it.observacion ? `<div class="fi-obs">Obs.: ${esc(it.observacion)}</div>` : ''}</td>
-              <td class="fi-val">${typeof it.valor==='boolean' ? (it.valor?'SÍ':'NO') : (it.valor==null?'—':`${it.valor}/${it.max}`)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+    const rutinaKey = Object.keys(RUTINAS).find(k => RUTINAS[k].codigo === r.rutina_codigo);
+    const rutina = rutinaKey ? RUTINAS[rutinaKey] : null;
+    const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
+    const esChecklist = rutina ? rutina.tipo === 'checklist' : false;
+    const logoAbs = new URL(LOGO_SRC, window.location.href).href;
+
+    // Tabla principal: categoría en celda azul fusionada a la izquierda + ítems a la derecha
+    const gruposHTML = (r.items||[]).length ? groupByCategoria(r.items).map(g => `
+      ${g.items.map((it, i) => `
+        <tr>
+          ${i === 0 ? `<td class="fi-catcell" rowspan="${g.items.length}">${esc(g.categoria)}</td>` : ''}
+          <td class="fi-itemtext">${esc(it.item)}</td>
+          ${esChecklist ? `
+            <td class="fi-checkbox ${it.valor===true ? 'marcado' : ''}">SI</td>
+            <td class="fi-checkbox ${it.valor===false ? 'marcado' : ''}">NO</td>
+          ` : `
+            <td class="fi-numbox">${it.max}</td>
+            <td class="fi-numbox">${it.valor==null ? '—' : it.valor}</td>
+          `}
+          <td class="fi-obscell">${it.observacion ? esc(it.observacion) : ''}</td>
+        </tr>
+      `).join('')}
     `).join('') : '';
 
-    const finalQ = r.verificacion_final ? `<p class="fi-final"><b>Verificación final:</b> ${r.verificacion_final === 'si' ? 'SÍ — personal capacitado para operar solo' : 'NO — todavía no capacitado para operar solo'}</p>` : '';
-    const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
+    const tablaHeaderCols = esChecklist
+      ? `<th class="fi-thnum">SI</th><th class="fi-thnum">NO</th>`
+      : `<th class="fi-thnum">Máximo</th><th class="fi-thnum">Real</th>`;
+
+    const itemsHTML = gruposHTML ? `
+      <table class="fi-main">
+        <thead><tr><th colspan="2"></th>${tablaHeaderCols}<th>Observaciones</th></tr></thead>
+        <tbody>${gruposHTML}</tbody>
+      </table>
+    ` : '';
+
+    const finalQ = r.verificacion_final ? `
+      <table class="fi-finaltable"><tr>
+        <td class="fi-finallabel">${esc(rutina ? rutina.preguntaFinal : 'Verificación final')}</td>
+        <td class="fi-checkbox ${r.verificacion_final==='si' ? 'marcado' : ''}" style="width:60px;">SI</td>
+        <td class="fi-checkbox ${r.verificacion_final==='no' ? 'marcado' : ''}" style="width:60px;">NO</td>
+      </tr></table>
+    ` : '';
+
+    const puntajeHTML = pct!==null ? `
+      <table class="fi-puntajetable"><tr>
+        <td class="fi-puntajelabel">Puntaje</td>
+        <td class="fi-puntajebox">
+          <span class="fi-preal">${r.puntaje_obtenido}</span><span class="fi-pslash">/</span><span class="fi-pmax">${r.puntaje_maximo}</span>
+        </td>
+        <td class="fi-puntajepct">${pct}%</td>
+      </tr></table>
+    ` : '';
+
+    const sicaRows = [
+      { l:'S', label:'Situación - Oportunidad de Mejora', val:r.sica_situacion, color:'#2E5FA3' },
+      { l:'I', label:'Impacto de la situación observada', val:r.sica_impacto, color:'#E38B4B' },
+      { l:'C', label:'Causa - Motivos que originan lo observado', val:r.sica_causa, color:'#1E7A6C' },
+      { l:'A', label:'Acciones para mejorar la situación', val:r.sica_accion, color:'#5F5E5A', shaded:true },
+    ];
+    const sicaHTML = `
+      <table class="fi-sicatable">
+        ${sicaRows.map(row => `
+          <tr class="${row.shaded ? 'fi-sica-shaded' : ''}">
+            <td class="fi-sicaletter" style="background:${row.color};">${row.l}</td>
+            <td class="fi-sicacontent">
+              <div class="fi-sicalabel">${row.label}</div>
+              <div class="fi-sicatext">${esc(row.val) || ''}</div>
+            </td>
+          </tr>
+        `).join('')}
+      </table>
+    `;
+
+    const extraHTML = (r.resumen_feedback || r.aprendizajes || r.oportunidades_mejora) ? `
+      <table class="fi-extratable">
+        ${r.resumen_feedback ? `<tr><td class="fi-extralabel">Resumen de feedback</td><td>${esc(r.resumen_feedback)}</td></tr>` : ''}
+        ${r.aprendizajes ? `<tr><td class="fi-extralabel">Aprendizajes</td><td>${esc(r.aprendizajes)}</td></tr>` : ''}
+        ${r.oportunidades_mejora ? `<tr><td class="fi-extralabel">Oportunidades de mejora</td><td>${esc(r.oportunidades_mejora)}</td></tr>` : ''}
+      </table>
+    ` : '';
+
+    const accionesHTML = (r.acciones && r.acciones.length) ? `
+      <table class="fi-accionestable">
+        <thead><tr><th>Acción</th><th style="width:110px;">Estado</th></tr></thead>
+        <tbody>${r.acciones.map(a => `<tr><td>${esc(a.texto)}</td><td>${a.estado === 'abierta' ? 'Abierta' : a.estado==='en_proceso' ? 'En proceso' : 'Cerrada'}</td></tr>`).join('')}</tbody>
+      </table>
+    ` : '';
 
     const html = `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"/><title>${r.rutina_codigo || 'Feedback'} — ${esc(r.evaluado)}</title>
 <style>
-  @page { margin: 18mm; }
-  body{ font-family: Arial, Helvetica, sans-serif; color:#1B2733; font-size:12px; margin:0; }
-  .fi-header{ display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid ${color.ink}; padding-bottom:10px; margin-bottom:14px; }
-  .fi-title{ font-size:17px; font-weight:bold; margin:0; color:${color.ink}; }
-  .fi-sub{ font-size:11px; color:#5F5E5A; margin:2px 0 0; }
-  .fi-code{ text-align:right; font-family: monospace; font-size:11px; color:#5F5E5A; }
-  .fi-fields{ display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; margin-bottom:16px; font-size:12px; }
-  .fi-fields div{ border-bottom:1px solid #D8D4C8; padding-bottom:4px; }
-  .fi-fields b{ display:block; font-size:9.5px; text-transform:uppercase; letter-spacing:0.04em; color:#8B9187; }
-  .fi-table{ width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px; }
-  .fi-table th{ background:${color.bg}; color:${color.ink}; text-align:left; padding:6px 8px; font-size:11px; text-transform:uppercase; letter-spacing:0.03em; }
-  .fi-table td{ border-bottom:1px solid #E2E6EA; padding:6px 8px; vertical-align:top; }
-  .fi-item{ width:80%; }
-  .fi-val{ width:20%; text-align:center; font-weight:bold; white-space:nowrap; }
-  .fi-obs{ font-size:10.5px; color:#5F5E5A; margin-top:2px; font-style:italic; }
-  .fi-score{ text-align:center; margin:14px 0; font-size:20px; font-weight:bold; color:${color.ink}; }
-  .fi-final{ background:#F3F6FA; border:1px solid #2E5FA3; border-radius:6px; padding:8px 12px; margin-bottom:14px; }
-  .fi-sica{ margin-top:10px; }
-  .fi-sica div{ margin-bottom:8px; }
-  .fi-sica b{ display:inline-block; width:16px; }
-  .fi-acciones table{ width:100%; border-collapse:collapse; font-size:11.5px; }
-  .fi-acciones th{ text-align:left; background:#F1EFE8; padding:5px 8px; }
-  .fi-acciones td{ border-bottom:1px solid #E2E6EA; padding:5px 8px; }
+  @page { margin: 12mm; }
+  *{ box-sizing:border-box; }
+  body{ font-family: Arial, Helvetica, sans-serif; color:#1B2733; font-size:11px; margin:0; }
+  table{ border-collapse:collapse; width:100%; table-layout:fixed; }
+
+  .fi-headtable{ border:2px solid #14304F; margin-bottom:0; }
+  .fi-headtable td{ border:1px solid #14304F; padding:8px 10px; vertical-align:middle; }
+  .fi-logo-cell{ width:150px; text-align:center; }
+  .fi-logo-cell img{ height:28px; }
+  .fi-title-cell{ text-align:center; }
+  .fi-title-cell .l1{ font-size:15px; font-weight:bold; color:#14304F; letter-spacing:0.02em; }
+  .fi-title-cell .l2{ font-size:13px; font-weight:bold; color:#14304F; text-transform:uppercase; }
+  .fi-code-cell{ width:140px; text-align:center; font-weight:bold; font-size:11px; color:#14304F; }
+  .fi-code-cell .rev{ font-weight:normal; font-size:10px; }
+  .fi-code-cell .fecha{ font-weight:normal; font-size:10px; }
+
+  .fi-fieldstable{ margin-top:6px; }
+  .fi-fieldstable td{ border:1px solid #14304F; padding:5px 8px; font-size:11px; }
+  .fi-flabel{ width:110px; font-weight:bold; background:#F1EFE8; }
+  .fi-fval{ width:auto; }
+
+  .fi-main{ margin-top:10px; font-size:10.5px; }
+  .fi-main thead th{ border:1px solid #14304F; background:#F1EFE8; padding:4px 6px; font-size:9.5px; text-transform:uppercase; }
+  .fi-thnum{ width:52px; text-align:center; }
+  .fi-main td{ border:1px solid #14304F; padding:5px 7px; vertical-align:middle; }
+  .fi-catcell{ width:90px; background:#14304F; color:#fff; font-weight:bold; text-align:center; vertical-align:middle; font-size:11px; }
+  .fi-itemtext{ width:auto; word-wrap:break-word; overflow-wrap:break-word; }
+  .fi-numbox{ width:52px; text-align:center; font-weight:bold; }
+  .fi-checkbox{ width:36px; text-align:center; font-weight:bold; color:#B7B2A3; }
+  .fi-checkbox.marcado{ background:#DCEEFB; color:#14304F; }
+  .fi-obscell{ width:150px; font-size:9.5px; color:#5F5E5A; font-style:italic; word-wrap:break-word; overflow-wrap:break-word; }
+
+  .fi-finaltable{ margin-top:10px; }
+  .fi-finaltable td{ border:1px solid #14304F; padding:6px 8px; }
+  .fi-finallabel{ font-weight:bold; }
+
+  .fi-puntajetable{ margin-top:12px; }
+  .fi-puntajetable td{ border:2px solid #14304F; padding:10px; vertical-align:middle; }
+  .fi-puntajelabel{ width:100px; font-weight:bold; font-size:13px; text-align:center; }
+  .fi-puntajebox{ width:140px; text-align:center; font-size:26px; font-weight:bold; color:#14304F; }
+  .fi-pslash{ margin:0 4px; color:#B7B2A3; }
+  .fi-puntajepct{ text-align:center; font-size:15px; font-weight:bold; color:#1E7A6C; }
+
+  .fi-sicatable{ margin-top:14px; border:1px solid #D6D1C2; }
+  .fi-sicatable tr{ border-bottom:1px solid #D6D1C2; }
+  .fi-sicaletter{ width:40px; color:#fff; font-size:20px; font-weight:bold; text-align:center; vertical-align:middle; }
+  .fi-sicacontent{ padding:8px 12px; }
+  .fi-sica-shaded .fi-sicacontent{ background:#F1EFE8; }
+  .fi-sicalabel{ font-size:8.5px; text-transform:uppercase; letter-spacing:0.03em; color:#8B9187; margin-bottom:3px; }
+  .fi-sicatext{ font-size:11px; }
+
+  .fi-extratable{ margin-top:10px; }
+  .fi-extratable td{ border:1px solid #D6D1C2; padding:6px 10px; font-size:10.5px; }
+  .fi-extralabel{ width:150px; font-weight:bold; background:#F1EFE8; }
+
+  .fi-accionestable{ margin-top:12px; }
+  .fi-accionestable th{ background:#14304F; color:#fff; text-align:left; padding:6px 10px; font-size:10.5px; }
+  .fi-accionestable td{ border:1px solid #D6D1C2; padding:6px 10px; font-size:10.5px; }
+
   @media print { .fi-noprint { display:none; } }
 </style>
 </head><body>
   <button class="fi-noprint" onclick="window.print()" style="margin-bottom:14px;padding:8px 16px;">Imprimir / Guardar como PDF</button>
-  <div class="fi-header">
-    <div>
-      <p class="fi-title">${r.tipo === 'feedback' ? 'Feedback aislado (SICA)' : esc(r.rutina_nombre)}</p>
-      <p class="fi-sub">Escorial · Sistema de Producción Escorial (SPE)</p>
-    </div>
-    <div class="fi-code">
-      ${r.rutina_codigo ? `${r.rutina_codigo}<br/>` : ''}
-      Fecha: ${fmtDate(r.fecha)}
-    </div>
-  </div>
-  <div class="fi-fields">
-    <div><b>Evaluado</b>${esc(r.evaluado) || '—'}</div>
-    <div><b>Evaluador</b>${esc(r.evaluador) || '—'}</div>
-    <div><b>Sector</b>${esc(r.sector) || '—'}</div>
-    ${r.operacion ? `<div><b>Operación</b>${esc(r.operacion)}</div>` : ''}
-    ${r.turno ? `<div><b>Turno</b>${esc(r.turno)}</div>` : ''}
-  </div>
+
+  <table class="fi-headtable">
+    <tr>
+      <td class="fi-logo-cell"><img src="${logoAbs}" alt="Escorial"/></td>
+      <td class="fi-title-cell">
+        <div class="l1">CONFIRMACIÓN DE RUTINA</div>
+        <div class="l2">${r.tipo === 'feedback' ? 'FEEDBACK AISLADO (SICA)' : esc((rutina ? rutina.nombre : r.rutina_nombre).toUpperCase())}</div>
+      </td>
+      <td class="fi-code-cell">
+        ${r.rutina_codigo ? `<div>${r.rutina_codigo}</div>` : ''}
+        ${rutina ? `<div class="rev">Rev.${rutina.rev}</div>` : ''}
+        <div class="fecha">${fmtDate(r.fecha)}</div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="fi-fieldstable">
+    <tr>
+      <td class="fi-flabel">${rutina ? rutina.rolEvaluado : 'Evaluado'}</td>
+      <td class="fi-fval">${esc(r.evaluado) || '—'}</td>
+      <td class="fi-flabel">Fecha</td>
+      <td class="fi-fval">${fmtDate(r.fecha)}</td>
+    </tr>
+    <tr>
+      <td class="fi-flabel">${rutina ? rutina.rolEvaluador : 'Evaluador'}</td>
+      <td class="fi-fval">${esc(r.evaluador) || '—'}</td>
+      <td class="fi-flabel">${r.operacion ? 'Operación' : 'Área'}</td>
+      <td class="fi-fval">${r.operacion ? esc(r.operacion) : (esc(r.sector) || '—')}</td>
+    </tr>
+    ${(r.operacion && r.turno) ? `
+    <tr>
+      <td class="fi-flabel">Sector</td>
+      <td class="fi-fval">${esc(r.sector) || '—'}</td>
+      <td class="fi-flabel">Turno</td>
+      <td class="fi-fval">${esc(r.turno)}</td>
+    </tr>` : ''}
+  </table>
+
   ${itemsHTML}
-  ${pct!==null ? `<p class="fi-score">Puntaje: ${r.puntaje_obtenido} / ${r.puntaje_maximo} (${pct}%)</p>` : ''}
   ${finalQ}
-  <div class="fi-sica">
-    <p style="font-weight:bold;border-bottom:2px solid ${color.ink};padding-bottom:4px;">Feedback SICA</p>
-    ${r.sica_situacion ? `<div><b>S</b>${esc(r.sica_situacion)}</div>` : ''}
-    ${r.sica_impacto ? `<div><b>I</b>${esc(r.sica_impacto)}</div>` : ''}
-    ${r.sica_causa ? `<div><b>C</b>${esc(r.sica_causa)}</div>` : ''}
-    ${r.sica_accion ? `<div><b>A</b>${esc(r.sica_accion)}</div>` : ''}
-  </div>
-  ${(r.resumen_feedback || r.aprendizajes || r.oportunidades_mejora) ? `
-    <div class="fi-sica">
-      ${r.resumen_feedback ? `<div><b>Resumen de feedback:</b> ${esc(r.resumen_feedback)}</div>` : ''}
-      ${r.aprendizajes ? `<div><b>Aprendizajes:</b> ${esc(r.aprendizajes)}</div>` : ''}
-      ${r.oportunidades_mejora ? `<div><b>Oportunidades de mejora:</b> ${esc(r.oportunidades_mejora)}</div>` : ''}
-    </div>
-  ` : ''}
-  ${(r.acciones && r.acciones.length) ? `
-    <div class="fi-acciones">
-      <p style="font-weight:bold;border-bottom:2px solid ${color.ink};padding-bottom:4px;">Acciones registradas</p>
-      <table>
-        <thead><tr><th>Acción</th><th>Estado</th></tr></thead>
-        <tbody>${r.acciones.map(a => `<tr><td>${esc(a.texto)}</td><td>${a.estado === 'abierta' ? 'Abierta' : a.estado==='en_proceso' ? 'En proceso' : 'Cerrada'}</td></tr>`).join('')}</tbody>
-      </table>
-    </div>
-  ` : ''}
+  ${puntajeHTML}
+  ${sicaHTML}
+  ${extraHTML}
+  ${accionesHTML}
 </body></html>`;
 
     const win = window.open('', '_blank');

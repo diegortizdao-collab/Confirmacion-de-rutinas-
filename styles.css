@@ -396,3 +396,8 @@ select.rc-accion-estado.estado-cerrada{background:var(--green-soft-bg);color:var
 .rc-filter-row .dte-field{flex:1;min-width:160px;margin-bottom:0;}
 
 .rc-toolbar{display:flex;justify-content:flex-end;margin-bottom:12px;}
+
+.rc-credito{
+  text-align:center;font-size:10.5px;color:var(--ink-faint);
+  margin:26px 0 0;font-family:'IBM Plex Mono',monospace;letter-spacing:0.02em;
+}
