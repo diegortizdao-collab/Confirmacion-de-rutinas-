@@ -394,11 +394,12 @@
   }
 
   function render(){
-    if(state.view === 'inicio') return renderInicio();
-    if(state.view === 'elegir_rutina') return renderElegirRutina();
-    if(state.view === 'formulario') return renderFormulario();
-    if(state.view === 'dashboard') return renderDashboard();
-    if(state.view === 'detalle') return renderDetalle();
+    if(state.view === 'inicio') renderInicio();
+    else if(state.view === 'elegir_rutina') renderElegirRutina();
+    else if(state.view === 'formulario') renderFormulario();
+    else if(state.view === 'dashboard') renderDashboard();
+    else if(state.view === 'detalle') renderDetalle();
+    root.insertAdjacentHTML('beforeend', `<p class="rc-credito">Desarrollo: Diego Ortiz · Coordinador de Mejora Continua</p>`);
   }
 
   // ── Inicio ──────────────────────────────────────────────────────────
