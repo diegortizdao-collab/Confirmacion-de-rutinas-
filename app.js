@@ -262,6 +262,7 @@
     filtroPersona: null,
     filtroTipo: null,
     dashTab: 'todas', // todas | evolucion | indicadores
+    indFiltros: { persona: null, rutina: null, sector: null },
     loadError: null,
   };
 
@@ -839,8 +840,22 @@
     chartInstances = {};
   }
 
-  function computeIndicadores(){
-    const regs = state.registros;
+  function toggleFiltroIndicador(tipo, valor){
+    state.indFiltros[tipo] = (state.indFiltros[tipo] === valor) ? null : valor;
+    render();
+  }
+
+  function registrosFiltradosIndicadores(){
+    const f = state.indFiltros;
+    return state.registros.filter(r => {
+      if(f.persona && r.evaluado !== f.persona) return false;
+      if(f.rutina && r.rutina_codigo !== (RUTINAS[f.rutina] && RUTINAS[f.rutina].codigo)) return false;
+      if(f.sector && (r.sector || 'Sin sector') !== f.sector) return false;
+      return true;
+    });
+  }
+
+  function computeIndicadores(regs){
     const conPuntaje = regs.filter(r => r.puntaje_maximo && r.puntaje_maximo > 0);
     const puntajePromedio = conPuntaje.length
       ? Math.round(conPuntaje.reduce((s,r)=> s + (100*r.puntaje_obtenido/r.puntaje_maximo), 0) / conPuntaje.length)
@@ -898,14 +913,24 @@
     const topPersonas = Object.entries(porPersona)
       .map(([nombre, v]) => ({ nombre, n: v.n, promedio: v.conPuntaje ? Math.round(v.suma/v.conPuntaje) : null }))
       .sort((a,b) => b.n - a.n)
-      .slice(0, 6);
+      .slice(0, 8);
 
     return { total: regs.length, puntajePromedio, abiertas, enProceso, cerradas, pctCerradas, personas: personas.size, sectores: sectores.size, porRutina, porSector, porSemana, semanasOrdenadas, topPersonas };
   }
 
   function renderIndicadores(){
-    const ind = computeIndicadores();
-    const sinDatos = state.registros.length === 0;
+    const f = state.indFiltros;
+    const regsFiltrados = registrosFiltradosIndicadores();
+    const ind = computeIndicadores(regsFiltrados);
+    const sinDatosGlobal = state.registros.length === 0;
+
+    // Opciones de los segmentadores: se calculan sobre TODOS los registros
+    // (no sobre los ya filtrados), así los chips no filtrados no desaparecen.
+    const personasTodas = Array.from(new Set(state.registros.map(r=>r.evaluado).filter(Boolean))).sort();
+    const rutinasTodas = Object.keys(RUTINAS).filter(k => state.registros.some(r => r.rutina_codigo === RUTINAS[k].codigo));
+    const sectoresTodos = Array.from(new Set(state.registros.map(r => r.sector || 'Sin sector'))).sort();
+
+    const hayFiltros = f.persona || f.rutina || f.sector;
 
     const heroHTML = `
       <div class="rc-ind-hero">
@@ -930,6 +955,30 @@
       </div>
     `;
 
+    const segmentadoresHTML = `
+      <div class="rc-ind-segmentadores">
+        <div class="rc-ind-seg-row">
+          <span class="rc-ind-seg-label">Persona</span>
+          <div class="rc-ind-chips" id="chipsPersona">
+            ${personasTodas.map(p => `<button class="rc-ind-chip ${f.persona===p?'active':''}" data-tipo="persona" data-valor="${esc(p)}">${esc(p)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="rc-ind-seg-row">
+          <span class="rc-ind-seg-label">Rutina</span>
+          <div class="rc-ind-chips" id="chipsRutina">
+            ${rutinasTodas.map(k => `<button class="rc-ind-chip ${f.rutina===k?'active':''}" data-tipo="rutina" data-valor="${k}" style="${f.rutina===k?`background:${RUTINAS[k].color.ink};border-color:${RUTINAS[k].color.ink};`:''}">${esc(RUTINAS[k].nombre)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="rc-ind-seg-row">
+          <span class="rc-ind-seg-label">Sector</span>
+          <div class="rc-ind-chips" id="chipsSector">
+            ${sectoresTodos.map(s => `<button class="rc-ind-chip ${f.sector===s?'active':''}" data-tipo="sector" data-valor="${esc(s)}">${esc(s)}</button>`).join('')}
+          </div>
+        </div>
+        ${hayFiltros ? `<button class="dte-btn dte-btn-ghost" id="btnLimpiarFiltros" style="margin-top:4px;">✕ Limpiar filtros</button>` : ''}
+      </div>
+    `;
+
     const toolbarHTML = `
       <div class="rc-ind-toolbar">
         <button class="dte-btn dte-btn-ghost" id="btnFullscreen">⛶ Pantalla completa</button>
@@ -937,7 +986,7 @@
       </div>
     `;
 
-    if(sinDatos){
+    if(sinDatosGlobal){
       root.innerHTML = `
         ${heroHTML}
         ${toolbarHTML}
@@ -948,14 +997,18 @@
       return;
     }
 
-    const chartsHTML = `
+    const sinDatosFiltrados = regsFiltrados.length === 0;
+
+    const chartsHTML = sinDatosFiltrados ? `
+      <div class="dte-empty">No hay registros que coincidan con los filtros elegidos.</div>
+    ` : `
       <div class="rc-ind-grid">
         <div class="rc-ind-chartcard wide">
           <div class="rc-ind-chart-title">Evolución del puntaje promedio (por semana)</div>
           <canvas id="chartEvolucion" height="90"></canvas>
         </div>
         <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Puntaje promedio por rutina</div>
+          <div class="rc-ind-chart-title">Puntaje promedio por rutina <span class="rc-ind-hint">(tocá una barra para filtrar)</span></div>
           <canvas id="chartRutinas" height="230"></canvas>
         </div>
         <div class="rc-ind-chartcard">
@@ -963,11 +1016,11 @@
           <canvas id="chartAcciones" height="230"></canvas>
         </div>
         <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Confirmaciones por sector</div>
+          <div class="rc-ind-chart-title">Confirmaciones por sector <span class="rc-ind-hint">(tocá una barra para filtrar)</span></div>
           <canvas id="chartSectores" height="230"></canvas>
         </div>
         <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Personas con más confirmaciones</div>
+          <div class="rc-ind-chart-title">Personas <span class="rc-ind-hint">(tocá un nombre para filtrar)</span></div>
           <div id="topPersonasList"></div>
         </div>
       </div>
@@ -975,20 +1028,32 @@
 
     root.innerHTML = `
       ${heroHTML}
+      ${segmentadoresHTML}
       ${toolbarHTML}
       ${chartsHTML}
     `;
 
     document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
     document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
+    if(document.getElementById('btnLimpiarFiltros')){
+      document.getElementById('btnLimpiarFiltros').onclick = () => { state.indFiltros = { persona:null, rutina:null, sector:null }; render(); };
+    }
+    root.querySelectorAll('.rc-ind-chip').forEach(chip => {
+      chip.onclick = () => toggleFiltroIndicador(chip.dataset.tipo, chip.dataset.valor);
+    });
+
+    if(sinDatosFiltrados) return;
 
     const topList = document.getElementById('topPersonasList');
     topList.innerHTML = ind.topPersonas.map(p => `
-      <div class="rc-ind-person-row">
+      <div class="rc-ind-person-row ${f.persona===p.nombre?'active':''}" data-persona="${esc(p.nombre)}">
         <span class="rc-ind-person-name">${esc(p.nombre)}</span>
         <span class="rc-ind-person-meta">${p.n} confirmación(es)${p.promedio!==null ? ' · ' + p.promedio + '%' : ''}</span>
       </div>
     `).join('') || `<p style="font-size:12.5px;color:var(--ink-soft);">Sin datos suficientes.</p>`;
+    topList.querySelectorAll('[data-persona]').forEach(row => {
+      row.onclick = () => toggleFiltroIndicador('persona', row.dataset.persona);
+    });
 
     dibujarGraficos(ind);
   }
@@ -1043,6 +1108,12 @@
           indexAxis: 'y',
           plugins: { legend: { display:false } },
           scales: { x: { min:0, max:100, ticks: { callback: v=>v+'%' } } },
+          onClick: (evt, elements) => {
+            if(!elements.length) return;
+            const key = keys[elements[0].index];
+            toggleFiltroIndicador('rutina', key);
+          },
+          onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
         }
       });
     }
@@ -1061,11 +1132,20 @@
 
     const ctxSec = document.getElementById('chartSectores');
     if(ctxSec){
-      const entries = Object.entries(ind.porSector).sort((a,b)=>b[1]-a[1]).slice(0,6);
+      const entries = Object.entries(ind.porSector).sort((a,b)=>b[1]-a[1]).slice(0,8);
+      const labels = entries.map(e=>e[0]);
       chartInstances.sectores = new Chart(ctxSec, {
         type: 'bar',
-        data: { labels: entries.map(e=>e[0]), datasets: [{ data: entries.map(e=>e[1]), backgroundColor:'#2E5FA3', borderRadius:6, maxBarThickness: 34 }] },
-        options: { plugins:{legend:{display:false}}, scales:{ y:{ ticks:{precision:0} } } }
+        data: { labels, datasets: [{ data: entries.map(e=>e[1]), backgroundColor:'#2E5FA3', borderRadius:6, maxBarThickness: 34 }] },
+        options: {
+          plugins:{legend:{display:false}}, scales:{ y:{ ticks:{precision:0} } },
+          onClick: (evt, elements) => {
+            if(!elements.length) return;
+            const label = labels[elements[0].index];
+            toggleFiltroIndicador('sector', label);
+          },
+          onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
+        }
       });
     }
   }

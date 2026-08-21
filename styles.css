@@ -436,3 +436,30 @@ select.rc-accion-estado.estado-cerrada{background:var(--green-soft-bg);color:var
 
 #dteRoot:fullscreen{ background:#0E2338; padding:34px; overflow-y:auto; }
 #dteRoot:fullscreen .dte-container{ max-width:1100px; }
+
+/* ── Segmentadores de Indicadores ── */
+.rc-ind-segmentadores{
+  background:#fff; border:1px solid var(--line); border-radius:14px;
+  padding:16px 18px; margin-bottom:14px; box-shadow:var(--card-shadow);
+}
+.rc-ind-seg-row{ display:flex; align-items:flex-start; gap:12px; margin-bottom:10px; }
+.rc-ind-seg-row:last-of-type{ margin-bottom:4px; }
+.rc-ind-seg-label{
+  font-family:'IBM Plex Mono',monospace; font-size:10.5px; text-transform:uppercase;
+  letter-spacing:0.04em; color:var(--ink-faint); width:60px; flex-shrink:0; padding-top:6px;
+}
+.rc-ind-chips{ display:flex; flex-wrap:wrap; gap:6px; flex:1; }
+.rc-ind-chip{
+  font-family:'IBM Plex Sans',sans-serif; font-size:12px; padding:6px 12px;
+  border-radius:20px; border:1.5px solid var(--line); background:#fff; color:var(--ink-soft);
+  cursor:pointer; transition:all .12s;
+}
+.rc-ind-chip:hover{ border-color:var(--navy); color:var(--navy); }
+.rc-ind-chip.active{ background:var(--navy); border-color:var(--navy); color:#fff; font-weight:600; }
+
+.rc-ind-hint{ font-weight:400; text-transform:none; letter-spacing:0; color:var(--ink-faint); font-size:10.5px; }
+
+.rc-ind-person-row{ cursor:pointer; border-radius:8px; padding-left:6px; padding-right:6px; margin:0 -6px; }
+.rc-ind-person-row:hover{ background:#F3F6FA; }
+.rc-ind-person-row.active{ background:var(--green-soft-bg); }
+.rc-ind-person-row.active .rc-ind-person-name{ color:var(--green-soft-ink); }
