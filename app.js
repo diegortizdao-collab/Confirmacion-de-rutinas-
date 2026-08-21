@@ -261,7 +261,7 @@
     detailId: null,
     filtroPersona: null,
     filtroTipo: null,
-    dashTab: 'todas', // todas | evolucion
+    dashTab: 'todas', // todas | evolucion | indicadores
     loadError: null,
   };
 
@@ -287,6 +287,7 @@
       obsAbiertas: {},
       verificacionFinal: null,
       sica: { s:'', i:'', c:'', a:'' },
+      reconocimiento: '',
       extra: { resumen:'', aprendizajes:'', oportunidades:'' },
       acciones: [],
     };
@@ -488,6 +489,34 @@
     input.addEventListener('blur', () => setTimeout(() => { list.style.display = 'none'; }, 150));
   }
 
+  function accionesPendientesPrevias(evaluado, rutinaCodigo){
+    if(!evaluado || !rutinaCodigo) return [];
+    const previas = state.registros
+      .filter(r => r.evaluado === evaluado && r.rutina_codigo === rutinaCodigo && r.id !== (state.form && state.form.id))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const pendientes = [];
+    previas.forEach(r => {
+      (r.acciones || []).forEach(a => {
+        if(a.estado !== 'cerrada') pendientes.push({ ...a, origenFecha: r.fecha });
+      });
+    });
+    return pendientes;
+  }
+
+  function pendientesHTML(f, rutina){
+    if(!rutina) return '';
+    const pendientes = accionesPendientesPrevias(f.evaluado, rutina.codigo);
+    if(pendientes.length === 0) return '';
+    return `
+      <div class="dte-alert" style="background:#FFF6E0;border-color:#F0D69A;color:#7A4E10;">
+        ⚠ ${esc(f.evaluado)} tiene ${pendientes.length} acción(es) pendiente(s) de una confirmación anterior de ${esc(rutina.nombre)}:
+        <ul style="margin:6px 0 0;padding-left:18px;">
+          ${pendientes.map(a => `<li>${esc(a.texto)} <span class="rc-estado-pill ${a.estado}">${a.estado==='abierta'?'Abierta':'En proceso'}</span> <span style="color:var(--ink-faint);font-size:11px;">— ${fmtDate(a.origenFecha)}</span></li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
   // ── Formulario ──────────────────────────────────────────────────────
   function renderFormulario(){
     const f = state.form;
@@ -514,6 +543,7 @@
           <input class="dte-input" type="date" id="fFecha" value="${f.fecha}"/>
         </div>
       </div>
+      <div id="pendientesPanel">${pendientesHTML(f, rutina)}</div>
     `;
     if(rutina && rutina.pideOperacion){
       headerFields += `
@@ -522,8 +552,7 @@
             <label class="dte-label">Operación</label>
             <input class="dte-input" id="fOperacion" value="${esc(f.operacion)}" placeholder="Operación / máquina"/>
           </div>
-          <div class="dte-field">
-            <label class="dte-label">Turno</label>
+          <div class="dte-field">            <label class="dte-label">Turno</label>
             <input class="dte-input" id="fTurno" value="${esc(f.turno)}" placeholder="Ej: Mañana"/>
           </div>
         </div>
@@ -579,6 +608,14 @@
       }
     }
 
+    const reconocimientoHTML = `
+      <div class="dte-panel" style="border-color:var(--green-soft-ink);background:linear-gradient(180deg,var(--green-soft-bg) 0%, #fff 60%);">
+        <label class="dte-label" style="color:var(--green-soft-ink);">★ Reconocimiento positivo — antes de dar el feedback</label>
+        <p style="font-size:12px;color:var(--ink-soft);margin:2px 0 8px;">Resaltá algo bueno que viste antes de pasar a la situación observada. Va primero a propósito.</p>
+        <textarea class="dte-textarea" id="fReconocimiento" placeholder="¿Qué hizo bien?">${esc(f.reconocimiento)}</textarea>
+      </div>
+    `;
+
     const sicaHTML = `
       <div class="dte-panel">
         <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:14px;">Feedback SICA</div>
@@ -628,6 +665,7 @@
       ${contextoHTML(rutina ? `${rutina.codigo} · ${rutina.nombre}` : 'Feedback aislado (SICA)', rutina ? rutina.color.ink : null)}
       <div class="dte-panel">${headerFields}</div>
       ${categoriasHTML ? `<div class="dte-panel">${categoriasHTML}</div>` : ''}
+      ${reconocimientoHTML}
       ${sicaHTML}
       ${extraHTML}
       ${accionesHTML}
@@ -638,11 +676,16 @@
     `;
 
     wireAutocomplete('fEvaluador', { setter: (v) => f.evaluador = v });
-    wireAutocomplete('fEvaluado', { setter: (v) => f.evaluado = v });
+    wireAutocomplete('fEvaluado', { setter: (v) => {
+      f.evaluado = v;
+      const panel = document.getElementById('pendientesPanel');
+      if(panel) panel.innerHTML = pendientesHTML(f, rutina);
+    }});
     document.getElementById('fSector').oninput = (e) => f.sector = e.target.value;
     document.getElementById('fFecha').onchange = (e) => f.fecha = e.target.value;
     if(document.getElementById('fOperacion')) document.getElementById('fOperacion').oninput = (e) => f.operacion = e.target.value;
     if(document.getElementById('fTurno')) document.getElementById('fTurno').oninput = (e) => f.turno = e.target.value;
+    document.getElementById('fReconocimiento').oninput = (e) => f.reconocimiento = e.target.value;
     document.getElementById('fSicaS').oninput = (e) => f.sica.s = e.target.value;
     document.getElementById('fSicaI').oninput = (e) => f.sica.i = e.target.value;
     document.getElementById('fSicaC').oninput = (e) => f.sica.c = e.target.value;
@@ -709,8 +752,11 @@
     });
     root.querySelectorAll('[data-accion-estado]').forEach(sel => {
       sel.onchange = (e) => {
-        f.acciones[parseInt(sel.dataset.accionEstado,10)].estado = e.target.value;
-        sel.className = 'rc-accion-estado estado-' + e.target.value;
+        const i = parseInt(sel.dataset.accionEstado,10);
+        const nuevoEstado = e.target.value;
+        f.acciones[i].estado = nuevoEstado;
+        f.acciones[i].cerrada_en = nuevoEstado === 'cerrada' ? todayISO() : null;
+        sel.className = 'rc-accion-estado estado-' + nuevoEstado;
       };
     });
     root.querySelectorAll('[data-accion-del]').forEach(btn => {
@@ -769,6 +815,7 @@
       puntaje_obtenido: obtenido,
       puntaje_maximo: maximo,
       verificacion_final: f.verificacionFinal,
+      reconocimiento_positivo: f.reconocimiento || null,
       sica_situacion: f.sica.s || null,
       sica_impacto: f.sica.i || null,
       sica_causa: f.sica.c || null,
@@ -785,8 +832,248 @@
     await loadRegistros();
   }
 
+  // ── Indicadores ─────────────────────────────────────────────────────
+  let chartInstances = {};
+  function destroyCharts(){
+    Object.values(chartInstances).forEach(c => { if(c) c.destroy(); });
+    chartInstances = {};
+  }
+
+  function computeIndicadores(){
+    const regs = state.registros;
+    const conPuntaje = regs.filter(r => r.puntaje_maximo && r.puntaje_maximo > 0);
+    const puntajePromedio = conPuntaje.length
+      ? Math.round(conPuntaje.reduce((s,r)=> s + (100*r.puntaje_obtenido/r.puntaje_maximo), 0) / conPuntaje.length)
+      : null;
+
+    let abiertas=0, enProceso=0, cerradas=0;
+    regs.forEach(r => (r.acciones||[]).forEach(a => {
+      if(a.estado==='abierta') abiertas++;
+      else if(a.estado==='en_proceso') enProceso++;
+      else if(a.estado==='cerrada') cerradas++;
+    }));
+    const totalAcciones = abiertas+enProceso+cerradas;
+    const pctCerradas = totalAcciones ? Math.round(100*cerradas/totalAcciones) : null;
+
+    const personas = new Set(regs.map(r=>r.evaluado).filter(Boolean));
+    const sectores = new Set(regs.map(r=>r.sector).filter(Boolean));
+
+    const porRutina = {};
+    regs.forEach(r => {
+      if(!r.rutina_codigo || !r.puntaje_maximo) return;
+      const key = Object.keys(RUTINAS).find(k=>RUTINAS[k].codigo===r.rutina_codigo);
+      if(!key) return;
+      if(!porRutina[key]) porRutina[key] = { suma:0, n:0 };
+      porRutina[key].suma += 100*r.puntaje_obtenido/r.puntaje_maximo;
+      porRutina[key].n += 1;
+    });
+
+    const porSector = {};
+    regs.forEach(r => {
+      const s = r.sector || 'Sin sector';
+      porSector[s] = (porSector[s]||0) + 1;
+    });
+
+    const porSemana = {};
+    conPuntaje.forEach(r => {
+      const d = new Date(r.fecha);
+      if(isNaN(d)) return;
+      const day = d.getUTCDay() || 7;
+      const lunes = new Date(d);
+      lunes.setUTCDate(d.getUTCDate() - day + 1);
+      const key = lunes.toISOString().slice(0,10);
+      if(!porSemana[key]) porSemana[key] = { suma:0, n:0 };
+      porSemana[key].suma += 100*r.puntaje_obtenido/r.puntaje_maximo;
+      porSemana[key].n += 1;
+    });
+    const semanasOrdenadas = Object.keys(porSemana).sort();
+
+    const porPersona = {};
+    regs.forEach(r => {
+      if(!r.evaluado) return;
+      if(!porPersona[r.evaluado]) porPersona[r.evaluado] = { n:0, suma:0, conPuntaje:0 };
+      porPersona[r.evaluado].n += 1;
+      if(r.puntaje_maximo){ porPersona[r.evaluado].suma += 100*r.puntaje_obtenido/r.puntaje_maximo; porPersona[r.evaluado].conPuntaje += 1; }
+    });
+    const topPersonas = Object.entries(porPersona)
+      .map(([nombre, v]) => ({ nombre, n: v.n, promedio: v.conPuntaje ? Math.round(v.suma/v.conPuntaje) : null }))
+      .sort((a,b) => b.n - a.n)
+      .slice(0, 6);
+
+    return { total: regs.length, puntajePromedio, abiertas, enProceso, cerradas, pctCerradas, personas: personas.size, sectores: sectores.size, porRutina, porSector, porSemana, semanasOrdenadas, topPersonas };
+  }
+
+  function renderIndicadores(){
+    const ind = computeIndicadores();
+    const sinDatos = state.registros.length === 0;
+
+    const heroHTML = `
+      <div class="rc-ind-hero">
+        <div class="rc-ind-hero-top">
+          <div>
+            <div class="rc-ind-eyebrow">Escorial · Sistema de Producción Escorial</div>
+            <h2 class="rc-ind-title">Indicadores · Confirmación de Rutinas</h2>
+          </div>
+          <div class="rc-ind-logos">
+            <img src="${LOGO_SRC}" style="filter:brightness(0) invert(1);height:20px;" alt="Escorial"/>
+            <div class="rc-banner-logo-divider"></div>
+            <img src="${SPE_LOGO_SRC}" style="height:32px;" alt="SPE"/>
+          </div>
+        </div>
+        <div class="rc-ind-kpis">
+          <div class="rc-ind-kpi"><div class="n">${ind.total}</div><div class="l">Confirmaciones</div></div>
+          <div class="rc-ind-kpi accent"><div class="n">${ind.puntajePromedio!==null ? ind.puntajePromedio+'%' : '—'}</div><div class="l">Puntaje promedio</div></div>
+          <div class="rc-ind-kpi green"><div class="n">${ind.pctCerradas!==null ? ind.pctCerradas+'%' : '—'}</div><div class="l">Acciones cerradas</div></div>
+          <div class="rc-ind-kpi"><div class="n">${ind.personas}</div><div class="l">Personas evaluadas</div></div>
+          <div class="rc-ind-kpi"><div class="n">${ind.sectores}</div><div class="l">Sectores activos</div></div>
+        </div>
+      </div>
+    `;
+
+    const toolbarHTML = `
+      <div class="rc-ind-toolbar">
+        <button class="dte-btn dte-btn-ghost" id="btnFullscreen">⛶ Pantalla completa</button>
+        <button class="dte-btn dte-btn-ghost" id="btnVolverInd">← Volver al listado</button>
+      </div>
+    `;
+
+    if(sinDatos){
+      root.innerHTML = `
+        ${heroHTML}
+        ${toolbarHTML}
+        <div class="dte-empty">Todavía no hay registros cargados para calcular indicadores.</div>
+      `;
+      document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
+      document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
+      return;
+    }
+
+    const chartsHTML = `
+      <div class="rc-ind-grid">
+        <div class="rc-ind-chartcard wide">
+          <div class="rc-ind-chart-title">Evolución del puntaje promedio (por semana)</div>
+          <canvas id="chartEvolucion" height="90"></canvas>
+        </div>
+        <div class="rc-ind-chartcard">
+          <div class="rc-ind-chart-title">Puntaje promedio por rutina</div>
+          <canvas id="chartRutinas" height="230"></canvas>
+        </div>
+        <div class="rc-ind-chartcard">
+          <div class="rc-ind-chart-title">Estado de las acciones</div>
+          <canvas id="chartAcciones" height="230"></canvas>
+        </div>
+        <div class="rc-ind-chartcard">
+          <div class="rc-ind-chart-title">Confirmaciones por sector</div>
+          <canvas id="chartSectores" height="230"></canvas>
+        </div>
+        <div class="rc-ind-chartcard">
+          <div class="rc-ind-chart-title">Personas con más confirmaciones</div>
+          <div id="topPersonasList"></div>
+        </div>
+      </div>
+    `;
+
+    root.innerHTML = `
+      ${heroHTML}
+      ${toolbarHTML}
+      ${chartsHTML}
+    `;
+
+    document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
+    document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
+
+    const topList = document.getElementById('topPersonasList');
+    topList.innerHTML = ind.topPersonas.map(p => `
+      <div class="rc-ind-person-row">
+        <span class="rc-ind-person-name">${esc(p.nombre)}</span>
+        <span class="rc-ind-person-meta">${p.n} confirmación(es)${p.promedio!==null ? ' · ' + p.promedio + '%' : ''}</span>
+      </div>
+    `).join('') || `<p style="font-size:12.5px;color:var(--ink-soft);">Sin datos suficientes.</p>`;
+
+    dibujarGraficos(ind);
+  }
+
+  function toggleFullscreen(){
+    const el = document.getElementById('dteRoot');
+    if(!document.fullscreenElement){
+      if(el.requestFullscreen) el.requestFullscreen();
+    }else{
+      if(document.exitFullscreen) document.exitFullscreen();
+    }
+  }
+
+  function dibujarGraficos(ind){
+    destroyCharts();
+    if(typeof Chart === 'undefined') return;
+
+    Chart.defaults.font.family = "'IBM Plex Sans', sans-serif";
+    Chart.defaults.color = '#64748B';
+
+    const ctxEvo = document.getElementById('chartEvolucion');
+    if(ctxEvo && ind.semanasOrdenadas.length){
+      const labels = ind.semanasOrdenadas.map(k => fmtDate(k));
+      const data = ind.semanasOrdenadas.map(k => Math.round(ind.porSemana[k].suma/ind.porSemana[k].n));
+      chartInstances.evolucion = new Chart(ctxEvo, {
+        type: 'line',
+        data: { labels, datasets: [{
+          label: 'Puntaje promedio (%)', data,
+          borderColor: '#14304F', backgroundColor: 'rgba(20,48,79,0.08)',
+          fill: true, tension: 0.35,
+          pointBackgroundColor: '#E38B4B', pointBorderColor: '#E38B4B', pointRadius: 4,
+          borderWidth: 2.5,
+        }]},
+        options: {
+          plugins: { legend: { display: false } },
+          scales: { y: { min:0, max:100, ticks: { callback: v => v+'%' } } },
+          responsive: true, maintainAspectRatio: true,
+        }
+      });
+    }
+
+    const ctxRut = document.getElementById('chartRutinas');
+    if(ctxRut){
+      const keys = Object.keys(ind.porRutina);
+      const labels = keys.map(k => RUTINAS[k].nombre);
+      const data = keys.map(k => Math.round(ind.porRutina[k].suma/ind.porRutina[k].n));
+      const colors = keys.map(k => RUTINAS[k].color.ink);
+      chartInstances.rutinas = new Chart(ctxRut, {
+        type: 'bar',
+        data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 6, maxBarThickness: 26 }] },
+        options: {
+          indexAxis: 'y',
+          plugins: { legend: { display:false } },
+          scales: { x: { min:0, max:100, ticks: { callback: v=>v+'%' } } },
+        }
+      });
+    }
+
+    const ctxAcc = document.getElementById('chartAcciones');
+    if(ctxAcc){
+      chartInstances.acciones = new Chart(ctxAcc, {
+        type: 'doughnut',
+        data: {
+          labels: ['Abiertas','En proceso','Cerradas'],
+          datasets: [{ data: [ind.abiertas, ind.enProceso, ind.cerradas], backgroundColor: ['#B3403A','#E38B4B','#1D7A42'] }]
+        },
+        options: { plugins: { legend: { position:'bottom' } } }
+      });
+    }
+
+    const ctxSec = document.getElementById('chartSectores');
+    if(ctxSec){
+      const entries = Object.entries(ind.porSector).sort((a,b)=>b[1]-a[1]).slice(0,6);
+      chartInstances.sectores = new Chart(ctxSec, {
+        type: 'bar',
+        data: { labels: entries.map(e=>e[0]), datasets: [{ data: entries.map(e=>e[1]), backgroundColor:'#2E5FA3', borderRadius:6, maxBarThickness: 34 }] },
+        options: { plugins:{legend:{display:false}}, scales:{ y:{ ticks:{precision:0} } } }
+      });
+    }
+  }
+
   // ── Dashboard ───────────────────────────────────────────────────────
   function renderDashboard(){
+    if(state.dashTab === 'indicadores') return renderIndicadores();
+
     const errorBanner = state.loadError
       ? `<div class="dte-alert">⚠ No se pudo conectar con la API: ${esc(state.loadError)}. Revisá API_URL en app.js y que el Worker de Cloudflare esté desplegado y con el secreto DATABASE_URL cargado.</div>`
       : '';
@@ -795,6 +1082,7 @@
       <div class="rc-tabs">
         <button class="rc-tab ${state.dashTab==='todas'?'active':''}" id="tabTodas">Todas</button>
         <button class="rc-tab ${state.dashTab==='evolucion'?'active':''}" id="tabEvolucion">Evolución por persona</button>
+        <button class="rc-tab ${state.dashTab==='indicadores'?'active':''}" id="tabIndicadores">📊 Indicadores</button>
       </div>
     `;
 
@@ -869,6 +1157,7 @@
     document.getElementById('btnNuevo').onclick = () => { state.view='inicio'; render(); };
     document.getElementById('tabTodas').onclick = () => { state.dashTab='todas'; render(); };
     document.getElementById('tabEvolucion').onclick = () => { state.dashTab='evolucion'; render(); };
+    document.getElementById('tabIndicadores').onclick = () => { state.dashTab='indicadores'; render(); };
     if(document.getElementById('selTipo')){
       document.getElementById('selTipo').onchange = (e) => { state.filtroTipo = e.target.value || null; state.filtroPersona = null; render(); };
     }
@@ -963,6 +1252,13 @@
       <div class="rc-final-q"><b>${r.verificacion_final === 'si' ? '✓ Personal capacitado para operar solo' : '✗ Todavía no capacitado para operar solo'}</b></div>
     ` : '';
 
+    const reconocimientoHTML = r.reconocimiento_positivo ? `
+      <div class="dte-panel" style="border-color:var(--green-soft-ink);background:linear-gradient(180deg,var(--green-soft-bg) 0%, #fff 60%);">
+        <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:8px;color:var(--green-soft-ink);">★ Reconocimiento positivo</div>
+        <p style="margin:0;">${esc(r.reconocimiento_positivo)}</p>
+      </div>
+    ` : '';
+
     const sicaHTML = `
       <div class="dte-panel">
         <div class="rc-cat-title" style="border:none;padding:0;margin-bottom:12px;">Feedback SICA</div>
@@ -994,6 +1290,7 @@
               <option value="cerrada" ${a.estado==='cerrada'?'selected':''}>Cerrada</option>
             </select>
           </div>
+          ${a.estado==='cerrada' && a.cerrada_en ? `<p style="font-size:10.5px;color:var(--ink-faint);margin:-4px 0 8px;">Cerrada el ${fmtDate(a.cerrada_en)}</p>` : ''}
         `).join('')}
       </div>
     `;
@@ -1013,6 +1310,7 @@
         <div class="dte-summary-row"><span class="dte-summary-k">Fecha</span><span class="dte-summary-v">${fmtDate(r.fecha)}</span></div>
       </div>
       ${itemsHTML}
+      ${reconocimientoHTML}
       ${sicaHTML}
       ${extraHTML}
       ${accionesHTML}
@@ -1035,9 +1333,10 @@
     root.querySelectorAll('[data-i]').forEach(sel => {
       sel.onchange = async (e) => {
         const i = parseInt(sel.dataset.i,10);
+        const nuevoEstado = e.target.value;
         const nuevasAcciones = acciones.slice();
-        nuevasAcciones[i] = { ...nuevasAcciones[i], estado: e.target.value };
-        sel.className = 'rc-accion-estado estado-' + e.target.value;
+        nuevasAcciones[i] = { ...nuevasAcciones[i], estado: nuevoEstado, cerrada_en: nuevoEstado === 'cerrada' ? todayISO() : null };
+        sel.className = 'rc-accion-estado estado-' + nuevoEstado;
         const ok = await actualizarRegistro(r.id, { acciones: nuevasAcciones });
         if(ok) await loadRegistros();
       };

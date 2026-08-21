@@ -401,3 +401,38 @@ select.rc-accion-estado.estado-cerrada{background:var(--green-soft-bg);color:var
   text-align:center;font-size:10.5px;color:var(--ink-faint);
   margin:26px 0 0;font-family:'IBM Plex Mono',monospace;letter-spacing:0.02em;
 }
+
+/* ── Indicadores (dashboard para junta directiva) ── */
+.rc-ind-hero{
+  background:var(--navy); border-radius:16px; padding:26px 26px 22px;
+  margin-bottom:20px; position:relative; overflow:hidden; box-shadow:var(--card-shadow);
+  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 26px);
+}
+.rc-ind-hero::before{ content:'';position:absolute;top:0;left:0;right:0;height:5px;background:var(--orange); }
+.rc-ind-hero-top{ display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px; }
+.rc-ind-eyebrow{ font-family:'IBM Plex Mono',monospace; font-size:10.5px; letter-spacing:0.14em; text-transform:uppercase; color:var(--orange); margin-bottom:4px; font-weight:600; }
+.rc-ind-title{ font-family:'Oswald',sans-serif; font-weight:700; font-size:21px; color:#fff; margin:0; text-transform:uppercase; }
+.rc-ind-logos{ display:flex; align-items:center; gap:12px; }
+.rc-ind-kpis{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+@media (max-width:760px){ .rc-ind-kpis{ grid-template-columns:repeat(2,1fr); } }
+.rc-ind-kpi{ text-align:center; background:rgba(255,255,255,0.07); border-radius:12px; padding:14px 6px; }
+.rc-ind-kpi .n{ font-family:'Oswald',sans-serif; font-weight:700; font-size:28px; color:#fff; line-height:1; }
+.rc-ind-kpi .l{ font-size:9.5px; color:#B9C6D6; text-transform:uppercase; letter-spacing:0.03em; margin-top:6px; }
+.rc-ind-kpi.accent .n{ color:var(--orange); }
+.rc-ind-kpi.green .n{ color:#6FCF97; }
+
+.rc-ind-toolbar{ display:flex; justify-content:flex-end; gap:8px; margin-bottom:14px; }
+
+.rc-ind-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; padding-bottom:8px; }
+@media (max-width:760px){ .rc-ind-grid{ grid-template-columns:1fr; } }
+.rc-ind-chartcard{ background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; box-shadow:var(--card-shadow); }
+.rc-ind-chartcard.wide{ grid-column:1 / -1; }
+.rc-ind-chart-title{ font-family:'Oswald',sans-serif; font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:0.03em; color:var(--navy); margin-bottom:14px; }
+
+.rc-ind-person-row{ display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.rc-ind-person-row:last-child{ border-bottom:none; }
+.rc-ind-person-name{ font-weight:600; }
+.rc-ind-person-meta{ color:var(--ink-soft); font-size:11.5px; }
+
+#dteRoot:fullscreen{ background:#0E2338; padding:34px; overflow-y:auto; }
+#dteRoot:fullscreen .dte-container{ max-width:1100px; }
