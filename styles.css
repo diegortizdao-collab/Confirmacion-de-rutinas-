@@ -349,13 +349,17 @@
 .rc-estado-pill.cerrada{background:var(--green-soft-bg);color:var(--green-soft-ink);}
 
 .rc-timeline-item{
-  background:var(--panel);border:1px solid var(--line);border-radius:12px;
-  padding:13px 15px;margin-bottom:9px;box-shadow:var(--card-shadow);cursor:pointer;
+  border:1.5px solid transparent;border-radius:12px;
+  padding:14px 16px;margin-bottom:10px;box-shadow:var(--card-shadow);cursor:pointer;
+  border-left-width:4px;border-left-style:solid;transition:transform .1s, box-shadow .12s;
 }
+.rc-timeline-item:hover{transform:translateY(-1px);box-shadow:0 1px 0 rgba(20,48,79,0.04), 0 14px 26px -12px rgba(20,48,79,0.28);}
 .rc-timeline-top{display:flex;justify-content:space-between;align-items:center;gap:10px;}
-.rc-timeline-rutina{font-weight:600;font-size:13.5px;}
-.rc-timeline-date{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);}
-.rc-timeline-meta{font-size:11.5px;color:var(--ink-soft);margin-top:3px;}
+.rc-timeline-code{font-family:'IBM Plex Mono',monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;opacity:0.75;}
+.rc-timeline-date{font-family:'IBM Plex Mono',monospace;font-size:11px;opacity:0.75;}
+.rc-timeline-name{font-family:'Oswald',sans-serif;font-weight:600;font-size:16px;margin-top:4px;}
+.rc-timeline-tipo{font-size:12px;opacity:0.85;margin-top:1px;}
+.rc-timeline-meta{font-size:11.5px;opacity:0.8;margin-top:8px;}
 
 .rc-autocomplete-wrap{position:relative;}
 .rc-autocomplete-list{
@@ -386,11 +390,7 @@ select.rc-accion-estado.estado-abierta{background:#FBE4E1;color:var(--danger);bo
 select.rc-accion-estado.estado-en_proceso{background:var(--amber-bg);color:var(--amber-ink);border-color:#F0D69A;}
 select.rc-accion-estado.estado-cerrada{background:var(--green-soft-bg);color:var(--green-soft-ink);border-color:#B7E6C3;}
 
-.rc-timeline-item{border-left-width:4px;border-left-style:solid;}
-.rc-timeline-tag{
-  font-family:'IBM Plex Mono',monospace;font-size:10px;padding:2px 8px;border-radius:10px;
-  text-transform:uppercase;letter-spacing:0.03em;display:inline-block;margin-top:4px;
-}
+/* (estilos de rc-timeline-item consolidados arriba) */
 
 .rc-filter-row{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
 .rc-filter-row .dte-field{flex:1;min-width:160px;margin-bottom:0;}

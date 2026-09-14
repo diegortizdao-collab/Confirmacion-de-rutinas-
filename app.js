@@ -259,10 +259,11 @@
     registros: [],
     nombresConocidos: [],
     detailId: null,
+    detalleEditando: false,
     filtroPersona: null,
     filtroTipo: null,
     dashTab: 'todas', // todas | evolucion | indicadores
-    indFiltros: { persona: null, rutina: null, sector: null },
+    indFiltros: { persona: null, rutina: null, sector: null, periodo: null },
     loadError: null,
   };
 
@@ -845,20 +846,24 @@
     render();
   }
 
+  const NOMBRES_MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+
   function registrosFiltradosIndicadores(){
     const f = state.indFiltros;
     return state.registros.filter(r => {
       if(f.persona && r.evaluado !== f.persona) return false;
       if(f.rutina && r.rutina_codigo !== (RUTINAS[f.rutina] && RUTINAS[f.rutina].codigo)) return false;
       if(f.sector && (r.sector || 'Sin sector') !== f.sector) return false;
+      if(f.periodo && String(r.fecha).slice(0,7) !== f.periodo) return false;
       return true;
     });
   }
 
   function computeIndicadores(regs){
     const conPuntaje = regs.filter(r => r.puntaje_maximo && r.puntaje_maximo > 0);
+    const ESCALA_OKR = 20; // escala en la que se reporta el promedio para el OKR (puntos, no %)
     const puntajePromedio = conPuntaje.length
-      ? Math.round(conPuntaje.reduce((s,r)=> s + (100*r.puntaje_obtenido/r.puntaje_maximo), 0) / conPuntaje.length)
+      ? Math.round((conPuntaje.reduce((s,r)=> s + (ESCALA_OKR*r.puntaje_obtenido/r.puntaje_maximo), 0) / conPuntaje.length) * 10) / 10
       : null;
 
     let abiertas=0, enProceso=0, cerradas=0;
@@ -879,7 +884,7 @@
       const key = Object.keys(RUTINAS).find(k=>RUTINAS[k].codigo===r.rutina_codigo);
       if(!key) return;
       if(!porRutina[key]) porRutina[key] = { suma:0, n:0 };
-      porRutina[key].suma += 100*r.puntaje_obtenido/r.puntaje_maximo;
+      porRutina[key].suma += ESCALA_OKR*r.puntaje_obtenido/r.puntaje_maximo;
       porRutina[key].n += 1;
     });
 
@@ -898,7 +903,7 @@
       lunes.setUTCDate(d.getUTCDate() - day + 1);
       const key = lunes.toISOString().slice(0,10);
       if(!porSemana[key]) porSemana[key] = { suma:0, n:0 };
-      porSemana[key].suma += 100*r.puntaje_obtenido/r.puntaje_maximo;
+      porSemana[key].suma += ESCALA_OKR*r.puntaje_obtenido/r.puntaje_maximo;
       porSemana[key].n += 1;
     });
     const semanasOrdenadas = Object.keys(porSemana).sort();
@@ -908,10 +913,10 @@
       if(!r.evaluado) return;
       if(!porPersona[r.evaluado]) porPersona[r.evaluado] = { n:0, suma:0, conPuntaje:0 };
       porPersona[r.evaluado].n += 1;
-      if(r.puntaje_maximo){ porPersona[r.evaluado].suma += 100*r.puntaje_obtenido/r.puntaje_maximo; porPersona[r.evaluado].conPuntaje += 1; }
+      if(r.puntaje_maximo){ porPersona[r.evaluado].suma += ESCALA_OKR*r.puntaje_obtenido/r.puntaje_maximo; porPersona[r.evaluado].conPuntaje += 1; }
     });
     const topPersonas = Object.entries(porPersona)
-      .map(([nombre, v]) => ({ nombre, n: v.n, promedio: v.conPuntaje ? Math.round(v.suma/v.conPuntaje) : null }))
+      .map(([nombre, v]) => ({ nombre, n: v.n, promedio: v.conPuntaje ? Math.round((v.suma/v.conPuntaje)*10)/10 : null }))
       .sort((a,b) => b.n - a.n)
       .slice(0, 8);
 
@@ -929,8 +934,9 @@
     const personasTodas = Array.from(new Set(state.registros.map(r=>r.evaluado).filter(Boolean))).sort();
     const rutinasTodas = Object.keys(RUTINAS).filter(k => state.registros.some(r => r.rutina_codigo === RUTINAS[k].codigo));
     const sectoresTodos = Array.from(new Set(state.registros.map(r => r.sector || 'Sin sector'))).sort();
+    const periodosTodos = Array.from(new Set(state.registros.map(r => String(r.fecha).slice(0,7)).filter(p => p.length===7))).sort();
 
-    const hayFiltros = f.persona || f.rutina || f.sector;
+    const hayFiltros = f.persona || f.rutina || f.sector || f.periodo;
 
     const heroHTML = `
       <div class="rc-ind-hero">
@@ -947,7 +953,7 @@
         </div>
         <div class="rc-ind-kpis">
           <div class="rc-ind-kpi"><div class="n">${ind.total}</div><div class="l">Confirmaciones</div></div>
-          <div class="rc-ind-kpi accent"><div class="n">${ind.puntajePromedio!==null ? ind.puntajePromedio+'%' : '—'}</div><div class="l">Puntaje promedio</div></div>
+          <div class="rc-ind-kpi accent"><div class="n">${ind.puntajePromedio!==null ? ind.puntajePromedio : '—'}</div><div class="l">Puntaje promedio (0–20)</div></div>
           <div class="rc-ind-kpi green"><div class="n">${ind.pctCerradas!==null ? ind.pctCerradas+'%' : '—'}</div><div class="l">Acciones cerradas</div></div>
           <div class="rc-ind-kpi"><div class="n">${ind.personas}</div><div class="l">Personas evaluadas</div></div>
           <div class="rc-ind-kpi"><div class="n">${ind.sectores}</div><div class="l">Sectores activos</div></div>
@@ -973,6 +979,16 @@
           <span class="rc-ind-seg-label">Sector</span>
           <div class="rc-ind-chips" id="chipsSector">
             ${sectoresTodos.map(s => `<button class="rc-ind-chip ${f.sector===s?'active':''}" data-tipo="sector" data-valor="${esc(s)}">${esc(s)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="rc-ind-seg-row">
+          <span class="rc-ind-seg-label">Período</span>
+          <div class="rc-ind-chips" id="chipsPeriodo">
+            ${periodosTodos.map(p => {
+              const [y,m] = p.split('-');
+              const label = `${NOMBRES_MES[parseInt(m,10)-1]} ${y}`;
+              return `<button class="rc-ind-chip ${f.periodo===p?'active':''}" data-tipo="periodo" data-valor="${p}">${label}</button>`;
+            }).join('')}
           </div>
         </div>
         ${hayFiltros ? `<button class="dte-btn dte-btn-ghost" id="btnLimpiarFiltros" style="margin-top:4px;">✕ Limpiar filtros</button>` : ''}
@@ -1036,7 +1052,7 @@
     document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
     document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
     if(document.getElementById('btnLimpiarFiltros')){
-      document.getElementById('btnLimpiarFiltros').onclick = () => { state.indFiltros = { persona:null, rutina:null, sector:null }; render(); };
+      document.getElementById('btnLimpiarFiltros').onclick = () => { state.indFiltros = { persona:null, rutina:null, sector:null, periodo:null }; render(); };
     }
     root.querySelectorAll('.rc-ind-chip').forEach(chip => {
       chip.onclick = () => toggleFiltroIndicador(chip.dataset.tipo, chip.dataset.valor);
@@ -1048,7 +1064,7 @@
     topList.innerHTML = ind.topPersonas.map(p => `
       <div class="rc-ind-person-row ${f.persona===p.nombre?'active':''}" data-persona="${esc(p.nombre)}">
         <span class="rc-ind-person-name">${esc(p.nombre)}</span>
-        <span class="rc-ind-person-meta">${p.n} confirmación(es)${p.promedio!==null ? ' · ' + p.promedio + '%' : ''}</span>
+        <span class="rc-ind-person-meta">${p.n} confirmación(es)${p.promedio!==null ? ' · ' + p.promedio + '/20' : ''}</span>
       </div>
     `).join('') || `<p style="font-size:12.5px;color:var(--ink-soft);">Sin datos suficientes.</p>`;
     topList.querySelectorAll('[data-persona]').forEach(row => {
@@ -1077,11 +1093,11 @@
     const ctxEvo = document.getElementById('chartEvolucion');
     if(ctxEvo && ind.semanasOrdenadas.length){
       const labels = ind.semanasOrdenadas.map(k => fmtDate(k));
-      const data = ind.semanasOrdenadas.map(k => Math.round(ind.porSemana[k].suma/ind.porSemana[k].n));
+      const data = ind.semanasOrdenadas.map(k => Math.round((ind.porSemana[k].suma/ind.porSemana[k].n)*10)/10);
       chartInstances.evolucion = new Chart(ctxEvo, {
         type: 'line',
         data: { labels, datasets: [{
-          label: 'Puntaje promedio (%)', data,
+          label: 'Puntaje promedio (0-20)', data,
           borderColor: '#14304F', backgroundColor: 'rgba(20,48,79,0.08)',
           fill: true, tension: 0.35,
           pointBackgroundColor: '#E38B4B', pointBorderColor: '#E38B4B', pointRadius: 4,
@@ -1089,7 +1105,7 @@
         }]},
         options: {
           plugins: { legend: { display: false } },
-          scales: { y: { min:0, max:100, ticks: { callback: v => v+'%' } } },
+          scales: { y: { min:0, max:20 } },
           responsive: true, maintainAspectRatio: true,
         }
       });
@@ -1099,7 +1115,7 @@
     if(ctxRut){
       const keys = Object.keys(ind.porRutina);
       const labels = keys.map(k => RUTINAS[k].nombre);
-      const data = keys.map(k => Math.round(ind.porRutina[k].suma/ind.porRutina[k].n));
+      const data = keys.map(k => Math.round((ind.porRutina[k].suma/ind.porRutina[k].n)*10)/10);
       const colors = keys.map(k => RUTINAS[k].color.ink);
       chartInstances.rutinas = new Chart(ctxRut, {
         type: 'bar',
@@ -1107,7 +1123,7 @@
         options: {
           indexAxis: 'y',
           plugins: { legend: { display:false } },
-          scales: { x: { min:0, max:100, ticks: { callback: v=>v+'%' } } },
+          scales: { x: { min:0, max:20 } },
           onClick: (evt, elements) => {
             if(!elements.length) return;
             const key = keys[elements[0].index];
@@ -1248,7 +1264,7 @@
       document.getElementById('btnCSV').onclick = () => descargarCSV(tablaParaDescargar);
     }
     root.querySelectorAll('.rc-timeline-item').forEach(el => {
-      el.onclick = () => { state.detailId = el.dataset.id; state.view = 'detalle'; render(); };
+      el.onclick = () => { state.detailId = el.dataset.id; state.detalleEditando = false; state.view = 'detalle'; render(); };
     });
   }
 
@@ -1290,13 +1306,14 @@
     const pendientes = acciones.filter(a => a.estado !== 'cerrada').length;
     const color = rutinaColorFor(r);
     return `
-      <div class="rc-timeline-item" data-id="${r.id}" style="border-left-color:${color.ink};">
+      <div class="rc-timeline-item" data-id="${r.id}" style="background:${color.bg};border-left-color:${color.ink};">
         <div class="rc-timeline-top">
-          <span class="rc-timeline-rutina">${esc(r.evaluado) || '—'}</span>
-          <span class="rc-timeline-date">${fmtDate(r.fecha)}</span>
+          <span class="rc-timeline-code" style="color:${color.ink};">${r.tipo === 'feedback' ? 'FEEDBACK' : r.rutina_codigo}</span>
+          <span class="rc-timeline-date" style="color:${color.ink};">${fmtDate(r.fecha)}</span>
         </div>
-        <span class="rc-timeline-tag" style="background:${color.bg};color:${color.ink};">${r.tipo === 'feedback' ? 'Feedback aislado' : esc(r.rutina_nombre)}</span>
-        <div class="rc-timeline-meta">
+        <div class="rc-timeline-name" style="color:${color.ink};">${esc(r.evaluado) || '—'}</div>
+        <div class="rc-timeline-tipo" style="color:${color.ink};">${r.tipo === 'feedback' ? 'Feedback aislado (SICA)' : esc(r.rutina_nombre)}</div>
+        <div class="rc-timeline-meta" style="color:${color.ink};">
           ${esc(r.sector) || 'sin sector'}
           ${pct!==null ? ` · Puntaje ${r.puntaje_obtenido}/${r.puntaje_maximo} (${pct}%)` : ''}
           ${acciones.length ? ` · ${acciones.length} acción(es)${pendientes ? `, ${pendientes} pendiente(s)` : ''}` : ''}
@@ -1311,6 +1328,9 @@
     if(!r){ state.view = 'dashboard'; return render(); }
     const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100 * r.puntaje_obtenido / r.puntaje_maximo) : null;
     const pctClass = pct===null ? '' : (pct>=80?'good':pct>=50?'mid':'low');
+    const rutinaKey = Object.keys(RUTINAS).find(k => RUTINAS[k].codigo === r.rutina_codigo);
+    const rutina = rutinaKey ? RUTINAS[rutinaKey] : null;
+    const editando = state.detalleEditando;
 
     const itemsHTML = (r.items||[]).length ? `
       <div class="dte-panel">
@@ -1384,10 +1404,46 @@
       ` : ''}
       ${finalQ}
       <div class="dte-panel">
-        <div class="dte-summary-row"><span class="dte-summary-k">${esc(r.evaluado)}</span><span class="dte-summary-v">evaluado</span></div>
-        <div class="dte-summary-row"><span class="dte-summary-k">Evaluador</span><span class="dte-summary-v">${esc(r.evaluador) || '—'}</span></div>
-        <div class="dte-summary-row"><span class="dte-summary-k">Sector</span><span class="dte-summary-v">${esc(r.sector) || '—'}</span></div>
-        <div class="dte-summary-row"><span class="dte-summary-k">Fecha</span><span class="dte-summary-v">${fmtDate(r.fecha)}</span></div>
+        ${editando ? `
+          <div class="dte-field">
+            <label class="dte-label">${rutina ? rutina.rolEvaluado : 'Evaluado'}</label>
+            <input class="dte-input" id="editEvaluado" value="${esc(r.evaluado)}"/>
+          </div>
+          <div class="dte-field">
+            <label class="dte-label">${rutina ? rutina.rolEvaluador : 'Evaluador'}</label>
+            <input class="dte-input" id="editEvaluador" value="${esc(r.evaluador)}"/>
+          </div>
+          <div class="dte-row2">
+            <div class="dte-field">
+              <label class="dte-label">Sector</label>
+              <input class="dte-input" id="editSector" value="${esc(r.sector)}"/>
+            </div>
+            <div class="dte-field">
+              <label class="dte-label">Fecha</label>
+              <input class="dte-input" type="date" id="editFecha" value="${r.fecha ? String(r.fecha).slice(0,10) : ''}"/>
+            </div>
+          </div>
+          ${rutina && rutina.pideOperacion ? `
+            <div class="dte-row2">
+              <div class="dte-field">
+                <label class="dte-label">Operación</label>
+                <input class="dte-input" id="editOperacion" value="${esc(r.operacion)}"/>
+              </div>
+              <div class="dte-field">
+                <label class="dte-label">Turno</label>
+                <input class="dte-input" id="editTurno" value="${esc(r.turno)}"/>
+              </div>
+            </div>
+          ` : ''}
+          <p style="font-size:11.5px;color:var(--ink-faint);margin:4px 0 0;">Esto corrige los datos de identificación (nombre, sector, fecha). Las respuestas y el puntaje del formulario no se editan acá.</p>
+        ` : `
+          <div class="dte-summary-row"><span class="dte-summary-k">${esc(r.evaluado)}</span><span class="dte-summary-v">evaluado</span></div>
+          <div class="dte-summary-row"><span class="dte-summary-k">Evaluador</span><span class="dte-summary-v">${esc(r.evaluador) || '—'}</span></div>
+          <div class="dte-summary-row"><span class="dte-summary-k">Sector</span><span class="dte-summary-v">${esc(r.sector) || '—'}</span></div>
+          <div class="dte-summary-row"><span class="dte-summary-k">Fecha</span><span class="dte-summary-v">${fmtDate(r.fecha)}</span></div>
+          ${r.operacion ? `<div class="dte-summary-row"><span class="dte-summary-k">Operación</span><span class="dte-summary-v">${esc(r.operacion)}</span></div>` : ''}
+          ${r.turno ? `<div class="dte-summary-row"><span class="dte-summary-k">Turno</span><span class="dte-summary-v">${esc(r.turno)}</span></div>` : ''}
+        `}
       </div>
       ${itemsHTML}
       ${reconocimientoHTML}
@@ -1395,21 +1451,51 @@
       ${extraHTML}
       ${accionesHTML}
       <div class="dte-nav">
-        <button class="dte-btn dte-btn-ghost" id="btnBack">← Volver</button>
-        <button class="dte-btn dte-btn-primary" id="btnDescargarForm">Descargar formulario</button>
+        <button class="dte-btn dte-btn-ghost" id="btnBack">${editando ? 'Cancelar' : '← Volver'}</button>
+        ${editando
+          ? `<button class="dte-btn dte-btn-primary" id="btnGuardarEdicion">Guardar cambios</button>`
+          : `<button class="dte-btn dte-btn-primary" id="btnDescargarForm">Descargar formulario</button>`
+        }
       </div>
-      <div class="dte-nav" style="margin-top:10px;">
-        <button class="dte-btn dte-btn-danger dte-btn-block" id="btnDelete">Eliminar registro</button>
-      </div>
+      ${!editando ? `
+        <div class="dte-nav" style="margin-top:10px;">
+          <button class="dte-btn dte-btn-ghost dte-btn-block" id="btnEditar">✎ Editar datos</button>
+        </div>
+        <div class="dte-nav" style="margin-top:10px;">
+          <button class="dte-btn dte-btn-danger dte-btn-block" id="btnDelete">Eliminar registro</button>
+        </div>
+      ` : ''}
     `;
-    document.getElementById('btnBack').onclick = () => { state.view='dashboard'; render(); };
-    document.getElementById('btnDescargarForm').onclick = () => descargarFormulario(r);
-    document.getElementById('btnDelete').onclick = async () => {
-      if(!confirm('¿Eliminar este registro de forma permanente?')) return;
-      const ok = await borrarRegistro(r.id);
-      if(!ok) return;
-      state.view='dashboard'; await loadRegistros();
+    document.getElementById('btnBack').onclick = () => {
+      if(editando){ state.detalleEditando = false; render(); }
+      else { state.view='dashboard'; render(); }
     };
+    if(editando){
+      document.getElementById('btnGuardarEdicion').onclick = async () => {
+        const patch = {
+          evaluado: document.getElementById('editEvaluado').value.trim(),
+          evaluador: document.getElementById('editEvaluador').value.trim(),
+          sector: document.getElementById('editSector').value.trim(),
+          fecha: document.getElementById('editFecha').value || r.fecha,
+        };
+        if(!patch.evaluado){ alert('El nombre de la persona evaluada no puede quedar vacío.'); return; }
+        if(document.getElementById('editOperacion')) patch.operacion = document.getElementById('editOperacion').value.trim();
+        if(document.getElementById('editTurno')) patch.turno = document.getElementById('editTurno').value.trim();
+        const ok = await actualizarRegistro(r.id, patch);
+        if(!ok) return;
+        state.detalleEditando = false;
+        await loadRegistros();
+      };
+    }else{
+      document.getElementById('btnEditar').onclick = () => { state.detalleEditando = true; render(); };
+      document.getElementById('btnDescargarForm').onclick = () => descargarFormulario(r);
+      document.getElementById('btnDelete').onclick = async () => {
+        if(!confirm('¿Eliminar este registro de forma permanente?')) return;
+        const ok = await borrarRegistro(r.id);
+        if(!ok) return;
+        state.view='dashboard'; await loadRegistros();
+      };
+    }
     root.querySelectorAll('[data-i]').forEach(sel => {
       sel.onchange = async (e) => {
         const i = parseInt(sel.dataset.i,10);
