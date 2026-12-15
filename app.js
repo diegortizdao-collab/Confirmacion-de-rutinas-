@@ -368,32 +368,56 @@
     <path d="M8.5 16.5l1.5 1.5 3-3"/>
   </svg>`;
 
+  function navActiva(){
+    if(state.view === 'dashboard' && state.dashTab === 'indicadores') return 'indicadores';
+    if(state.view === 'dashboard' || state.view === 'detalle') return 'registros';
+    if(state.view === 'elegir_rutina' || state.view === 'formulario') return 'nueva';
+    return 'inicio';
+  }
+
   function bannerHTML(accentColor){
+    const act = navActiva();
+    const link = (k, t) => `<button type="button" class="rc-nav-link ${act===k?'active':''}" data-nav="${k}">${t}</button>`;
     const accentStyle = accentColor ? ` style="--dte-accent:${accentColor}"` : '';
     return `
-      <div class="dte-banner"${accentStyle}>
-        <div class="rc-banner-inner">
-          <div class="rc-banner-icon-wrap">
-            <div class="rc-banner-bar"></div>
-            <div class="rc-banner-icon">${BANNER_ICON_SVG}</div>
-          </div>
-          <div class="rc-banner-text">
-            <div class="rc-banner-eyebrow"><span class="brand">Escorial</span><span class="sep">|</span><span class="sub">Mejora Continua</span></div>
-            <h1 class="rc-banner-title">Confirmación de Rutinas</h1>
-            <p class="rc-banner-sub">Registro y seguimiento de cumplimiento de rutinas operativas</p>
-          </div>
-          <div class="rc-banner-logos">
-            <img class="rc-banner-escorial-logo" src="${LOGO_SRC}" alt="Escorial"/>
-            <div class="rc-banner-logo-divider"></div>
-            <div class="rc-banner-spe">
-              <img src="${SPE_LOGO_SRC}" alt="SPE"/>
-              <div class="rc-banner-spe-text">Sistema de<br/>Producción<br/>Escorial</div>
+      <header class="rc-header"${accentStyle}>
+        <div class="rc-header-inner">
+          <div class="rc-header-brand">
+            <img class="rc-header-logo" src="${LOGO_SRC}" alt="Escorial"/>
+            <span class="rc-header-div"></span>
+            <img class="rc-header-spe" src="${SPE_LOGO_SRC}" alt="SPE"/>
+            <div class="rc-header-text">
+              <div class="rc-header-title">Confirmación de Rutinas</div>
+              <div class="rc-header-sub">Mejora Continua · Sistema de Producción Escorial</div>
             </div>
           </div>
+          <nav class="rc-nav">${link('inicio','Inicio')}${link('nueva','Nueva confirmación')}${link('registros','Registros')}${link('indicadores','Indicadores')}</nav>
         </div>
-      </div>
+      </header>
     `;
   }
+
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nav]');
+    if(!b) return;
+    const k = b.dataset.nav;
+    if(state.view === 'formulario' && !confirm('Vas a salir del formulario sin guardar. ¿Seguís?')) return;
+    if(k === 'inicio') state.view = 'inicio';
+    else if(k === 'nueva') state.view = 'elegir_rutina';
+    else if(k === 'registros'){ state.view = 'dashboard'; state.dashTab = 'todas'; }
+    else if(k === 'indicadores'){ state.view = 'dashboard'; state.dashTab = 'indicadores'; }
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  function chipRutina(r){
+    const c = r.tipo === 'feedback' ? { bg:'#E6EBF1', ink:'#14304F' } : rutinaColorFor(r);
+    const key = Object.keys(RUTINAS).find(k => RUTINAS[k].codigo === r.rutina_codigo);
+    const t = r.tipo === 'feedback' ? 'Feedback SICA' : (key ? RUTINAS[key].nombre : (r.rutina_nombre || r.rutina_codigo || '—'));
+    return `<span class="rc-chip" style="background:${c.bg};color:${c.ink};border-color:${c.ink}">${esc(t)}</span>`;
+  }
+  function escA(s){ return esc(s).replace(/"/g, '&quot;'); }
+  function fmtNum(v){ return v == null ? '—' : String(v).replace('.', ','); }
 
   function contextoHTML(texto, color){
     if(!texto) return '';
@@ -402,37 +426,97 @@
   }
 
   function render(){
+    root.dataset.view = (state.view === 'dashboard' && state.dashTab === 'indicadores') ? 'indicadores' : state.view;
     if(state.view === 'inicio') renderInicio();
     else if(state.view === 'elegir_rutina') renderElegirRutina();
     else if(state.view === 'formulario') renderFormulario();
     else if(state.view === 'dashboard') renderDashboard();
     else if(state.view === 'detalle') renderDetalle();
-    root.insertAdjacentHTML('beforeend', `<p class="rc-credito">Desarrollo: Diego Ortiz · Coordinador de Mejora Continua</p>`);
+    root.insertAdjacentHTML('beforeend', `<footer class="rc-footer">Desarrollado por Mgter. Diego Ortiz — Líder de Mejora Continua | Consultor ISO</footer>`);
   }
 
   // ── Inicio ──────────────────────────────────────────────────────────
   function renderInicio(){
+    const mesActual = todayISO().slice(0,7);
+    const nombreMes = NOMBRES_MES[parseInt(mesActual.slice(5,7),10)-1].toLowerCase();
+    const delMes = state.registros.filter(r => String(r.fecha).slice(0,7) === mesActual);
+    const indMes = computeIndicadores(delMes);
+    const indAll = computeIndicadores(state.registros);
+    const ultimos = state.registros.slice()
+      .sort((a,b) => String(b.fecha).slice(0,10).localeCompare(String(a.fecha).slice(0,10)) || (new Date(b.created_at) - new Date(a.created_at)))
+      .slice(0, 8);
+    const pendientes = [];
+    state.registros.forEach(r => (r.acciones||[]).forEach(a => { if(a.estado !== 'cerrada' && a.texto) pendientes.push({ a, r }); }));
+    pendientes.sort((x,y) => String(x.r.fecha).localeCompare(String(y.r.fecha)));
+
+    const errorBanner = state.loadError
+      ? `<div class="dte-alert">⚠ No se pudo conectar con la base de registros: ${esc(state.loadError)}.</div>` : '';
+    const tile = (l, v, sub, c) => `<div class="rc-kpi" style="--kpi:${c}"><div class="rc-kpi-l">${l}</div><div class="rc-kpi-n">${v}</div><div class="rc-kpi-s">${sub}</div></div>`;
+    const filas = ultimos.map(r => {
+      const pct = (r.puntaje_maximo && r.puntaje_maximo > 0) ? Math.round(100*r.puntaje_obtenido/r.puntaje_maximo) : null;
+      return `<tr class="rc-row-link" data-id="${r.id}">
+        <td>${fmtDate(r.fecha)}</td><td>${chipRutina(r)}</td><td><b>${esc(r.evaluado) || '—'}</b></td><td>${esc(r.sector) || '—'}</td>
+        <td>${pct!==null ? `<b>${r.puntaje_obtenido}/${r.puntaje_maximo}</b> <span class="rc-muted">(${pct}%)</span>` : '<span class="rc-muted">—</span>'}</td></tr>`;
+    }).join('');
+    const pendHTML = pendientes.slice(0, 6).map(({a, r}) => `
+      <div class="rc-pend rc-row-link" data-id="${r.id}">
+        <div class="rc-pend-t">${esc(a.texto)}</div>
+        <div class="rc-pend-m">${esc(r.evaluado) || '—'} · desde ${fmtDate(r.fecha)} <span class="rc-estado-pill ${a.estado}">${a.estado==='abierta'?'Abierta':'En proceso'}</span></div>
+      </div>`).join('');
+
     root.innerHTML = `
       ${bannerHTML()}
-      ${contextoHTML('¿Qué querés registrar?')}
+      ${errorBanner}
+      <h2 class="rc-h2">¿Qué querés registrar hoy?</h2>
       <div class="rc-choice-cards">
-        <button class="rc-big-choice" id="btnFeedback">
-          <h3>Solo un feedback</h3>
-          <p>Una devolución puntual y aislada. Se resuelve con el modelo SICA (Situación · Impacto · Causa · Acción) y listo.</p>
-        </button>
-        <button class="rc-big-choice" id="btnRutina">
+        <button class="rc-big-choice rc-choice-rutina" id="btnRutina">
+          <span class="rc-choice-icon">✓</span>
           <h3>Confirmación de rutina</h3>
-          <p>Elegís cuál de las 8 rutinas confirmás, completás el formulario específico y cierra igual con feedback SICA.</p>
+          <p>Elegís cuál de las 8 rutinas confirmás, completás el formulario específico y cerrás con feedback SICA.</p>
+          <span class="rc-choice-cta">Empezar →</span>
+        </button>
+        <button class="rc-big-choice rc-choice-feedback" id="btnFeedback">
+          <span class="rc-choice-icon">💬</span>
+          <h3>Solo un feedback</h3>
+          <p>Una devolución puntual y aislada, con el modelo SICA (Situación · Impacto · Causa · Acción).</p>
+          <span class="rc-choice-cta">Dar feedback →</span>
         </button>
       </div>
-      <button class="dte-btn dte-btn-ghost dte-btn-block" id="btnVerDashboard" style="margin-top:18px">Ver registros guardados</button>
+      <div class="rc-kpis">
+        ${tile(`Confirmaciones de ${nombreMes}`, delMes.length, `${state.registros.length} en total`, '#1B5A8A')}
+        ${tile('Puntaje promedio del mes', fmtNum(indMes.puntajePromedio), 'sobre 20', '#1B7A5C')}
+        ${tile('Acciones pendientes', indAll.abiertas + indAll.enProceso, `${indAll.abiertas} abiertas · ${indAll.enProceso} en proceso`, '#A32E5C')}
+        ${tile(`Personas evaluadas en ${nombreMes}`, indMes.personas, `en ${indMes.sectores} sectores`, '#6B3FA0')}
+      </div>
+      <div class="rc-home-grid">
+        <section class="rc-panel">
+          <div class="rc-panel-head"><h3>Últimos registros</h3><button class="dte-btn dte-btn-ghost" id="btnVerDashboard">Ver todos</button></div>
+          ${filas ? `<div class="rc-table-wrap"><table class="rc-table"><thead><tr><th>Fecha</th><th>Rutina</th><th>Persona</th><th>Sector</th><th>Puntaje</th></tr></thead><tbody>${filas}</tbody></table></div>`
+                  : `<div class="dte-empty">Todavía no hay registros cargados.</div>`}
+        </section>
+        <aside class="rc-panel">
+          <div class="rc-panel-head"><h3>Acciones pendientes más antiguas</h3></div>
+          ${pendHTML || `<p class="rc-muted" style="margin:0">No hay acciones pendientes.</p>`}
+        </aside>
+      </div>
     `;
     document.getElementById('btnFeedback').onclick = () => { state.form = newForm('feedback'); state.view='formulario'; render(); };
     document.getElementById('btnRutina').onclick = () => { state.view='elegir_rutina'; render(); };
-    document.getElementById('btnVerDashboard').onclick = () => { state.view='dashboard'; render(); };
+    document.getElementById('btnVerDashboard').onclick = () => { state.view='dashboard'; state.dashTab='todas'; render(); };
+    root.querySelectorAll('.rc-row-link').forEach(el => {
+      el.onclick = () => { state.detailId = el.dataset.id; state.detalleEditando = false; state.view = 'detalle'; render(); };
+    });
   }
 
   // ── Elegir rutina ───────────────────────────────────────────────────
+  function conteoRutina(r){
+    const mes = todayISO().slice(0,7);
+    const regs = state.registros.filter(x => x.rutina_codigo === r.codigo);
+    const n = regs.filter(x => String(x.fecha).slice(0,7) === mes).length;
+    const ultima = regs.map(x => String(x.fecha).slice(0,10)).sort().pop();
+    const nombreMes = NOMBRES_MES[parseInt(mes.slice(5,7),10)-1].toLowerCase();
+    return `<div class="rc-routine-count" style="color:${r.color.ink}"><b>${n}</b> en ${nombreMes}${ultima ? ` · última ${fmtDate(ultima).slice(0,5)}` : ''}</div>`;
+  }
   function renderElegirRutina(){
     const cards = Object.keys(RUTINAS).map(key => {
       const r = RUTINAS[key];
@@ -441,12 +525,13 @@
           <div class="rc-routine-code" style="color:${r.color.ink};opacity:0.75;">${r.codigo}</div>
           <div class="rc-routine-name" style="color:${r.color.ink};">${esc(r.nombre)}</div>
           <div class="rc-routine-tipo" style="color:${r.color.ink};opacity:0.75;">${r.tipo === 'checklist' ? 'Checklist Sí/No' : 'Puntaje por ítem'}</div>
+          ${conteoRutina(r)}
         </button>
       `;
     }).join('');
     root.innerHTML = `
       ${bannerHTML()}
-      ${contextoHTML('Elegí cuál de las 8 rutinas vas a confirmar')}
+      <h2 class="rc-h2">¿Qué rutina vas a confirmar?</h2>
       <div class="rc-routine-grid">${cards}</div>
       <div class="dte-nav" style="margin-top:18px">
         <button class="dte-btn dte-btn-ghost" id="btnBack">← Volver</button>
@@ -923,155 +1008,194 @@
     return { total: regs.length, puntajePromedio, abiertas, enProceso, cerradas, pctCerradas, personas: personas.size, sectores: sectores.size, porRutina, porSector, porSemana, semanasOrdenadas, topPersonas };
   }
 
+  const PALETA_SECTORES = ['#1B5A8A','#1B7A5C','#6B3FA0','#B4590E','#A32E5C','#3A4FA0','#3C7A2E','#9A6B0C'];
+
+  function lunesDe(fecha){
+    const d = new Date(String(fecha).slice(0,10) + 'T00:00:00Z');
+    if(isNaN(d)) return null;
+    const day = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() - day + 1);
+    return d.toISOString().slice(0,10);
+  }
+  function diasEntre(a, b){
+    const da = new Date(String(a).slice(0,10) + 'T00:00:00Z'), db = new Date(String(b).slice(0,10) + 'T00:00:00Z');
+    if(isNaN(da) || isNaN(db)) return null;
+    return Math.round((db - da) / 86400000);
+  }
+  function promedio20(regs){
+    const c = regs.filter(r => r.puntaje_maximo && r.puntaje_maximo > 0);
+    return c.length ? c.reduce((s,r) => s + 20*r.puntaje_obtenido/r.puntaje_maximo, 0) / c.length : null;
+  }
+
   function renderIndicadores(){
     const f = state.indFiltros;
-    const regsFiltrados = registrosFiltradosIndicadores();
-    const ind = computeIndicadores(regsFiltrados);
-    const sinDatosGlobal = state.registros.length === 0;
+    const regs = registrosFiltradosIndicadores();
+    const ind = computeIndicadores(regs);
+    const C3 = window.Charts3D;
 
-    // Opciones de los segmentadores: se calculan sobre TODOS los registros
-    // (no sobre los ya filtrados), así los chips no filtrados no desaparecen.
     const personasTodas = Array.from(new Set(state.registros.map(r=>r.evaluado).filter(Boolean))).sort();
     const rutinasTodas = Object.keys(RUTINAS).filter(k => state.registros.some(r => r.rutina_codigo === RUTINAS[k].codigo));
     const sectoresTodos = Array.from(new Set(state.registros.map(r => r.sector || 'Sin sector'))).sort();
-    const periodosTodos = Array.from(new Set(state.registros.map(r => String(r.fecha).slice(0,7)).filter(p => p.length===7))).sort();
-
+    const periodosTodos = Array.from(new Set(state.registros.map(r => String(r.fecha).slice(0,7)).filter(p => p.length===7))).sort().reverse();
+    const mesLabel = (p) => { const [y,m] = p.split('-'); return `${NOMBRES_MES[parseInt(m,10)-1]} ${y}`; };
     const hayFiltros = f.persona || f.rutina || f.sector || f.periodo;
 
+    const sel = (id, label, opts, val, todos) => `<label class="rc-fil"><span>${label}</span><select class="dte-select" id="${id}"><option value="">${todos}</option>${opts.map(o => `<option value="${escA(o.v)}" ${val===o.v?'selected':''}>${esc(o.t)}</option>`).join('')}</select></label>`;
+
+    // Días hasta cerrar cada acción (de la fecha del registro a la fecha de cierre)
+    const diasCierre = [];
+    regs.forEach(r => (r.acciones||[]).forEach(a => {
+      if(a.estado === 'cerrada' && a.cerrada_en){ const d = diasEntre(r.fecha, a.cerrada_en); if(d !== null && d >= 0) diasCierre.push(d); }
+    }));
+    const promDias = diasCierre.length ? Math.round(diasCierre.reduce((s,v)=>s+v,0)/diasCierre.length) : null;
+    const totalAcc = ind.abiertas + ind.enProceso + ind.cerradas;
+
+    let titular = 'Indicadores de confirmación de rutinas';
+    if(ind.puntajePromedio !== null && ind.pctCerradas !== null) titular = `El puntaje promedio es ${fmtNum(ind.puntajePromedio)} sobre 20 y se cerró el ${ind.pctCerradas}% de las acciones`;
+    else if(ind.puntajePromedio !== null) titular = `El puntaje promedio es ${fmtNum(ind.puntajePromedio)} sobre 20`;
+    else if(regs.length) titular = `${regs.length} registros en la selección`;
+
+    const filtrosTxt = [f.periodo ? mesLabel(f.periodo) : 'Todo el período', f.rutina ? RUTINAS[f.rutina].nombre : null, f.sector, f.persona].filter(Boolean).join(' · ');
+
+    const kpi = (l, v, sub, c) => `<div class="rc-kpi solid" style="--kpi:${c}"><div class="rc-kpi-l">${l}</div><div class="rc-kpi-n">${v}</div><div class="rc-kpi-s">${sub}</div></div>`;
+
     const heroHTML = `
-      <div class="rc-ind-hero">
-        <div class="rc-ind-hero-top">
+      <div class="rc-ind-band">
+        <div class="rc-ind-band-top">
           <div>
-            <div class="rc-ind-eyebrow">Escorial · Sistema de Producción Escorial</div>
-            <h2 class="rc-ind-title">Indicadores · Confirmación de Rutinas</h2>
+            <div class="rc-ind-band-eyebrow">Indicadores · ${esc(filtrosTxt)}</div>
+            <h1 class="rc-ind-band-title">${esc(titular)}</h1>
           </div>
-          <div class="rc-ind-logos">
-            <img src="${LOGO_SRC}" style="filter:brightness(0) invert(1);height:20px;" alt="Escorial"/>
-            <div class="rc-banner-logo-divider"></div>
-            <img src="${SPE_LOGO_SRC}" style="height:32px;" alt="SPE"/>
+          <div class="rc-ind-band-btns">
+            <button type="button" class="rc-btn-teal" id="btnCSVInd">Descargar CSV</button>
+            <button type="button" class="rc-btn-white" id="btnFullscreen">Pantalla completa</button>
           </div>
         </div>
-        <div class="rc-ind-kpis">
-          <div class="rc-ind-kpi"><div class="n">${ind.total}</div><div class="l">Confirmaciones</div></div>
-          <div class="rc-ind-kpi accent"><div class="n">${ind.puntajePromedio!==null ? ind.puntajePromedio : '—'}</div><div class="l">Puntaje promedio (0–20)</div></div>
-          <div class="rc-ind-kpi green"><div class="n">${ind.pctCerradas!==null ? ind.pctCerradas+'%' : '—'}</div><div class="l">Acciones cerradas</div></div>
-          <div class="rc-ind-kpi"><div class="n">${ind.personas}</div><div class="l">Personas evaluadas</div></div>
-          <div class="rc-ind-kpi"><div class="n">${ind.sectores}</div><div class="l">Sectores activos</div></div>
+        <div class="rc-ind-filters">
+          ${sel('selPeriodo', 'Período', periodosTodos.map(p => ({ v:p, t:mesLabel(p) })), f.periodo, 'Todo el período')}
+          ${sel('selRutinaInd', 'Rutina', rutinasTodas.map(k => ({ v:k, t:RUTINAS[k].nombre })), f.rutina, 'Todas las rutinas')}
+          ${sel('selSectorInd', 'Sector', sectoresTodos.map(x => ({ v:x, t:x })), f.sector, 'Todos los sectores')}
+          ${sel('selPersonaInd', 'Persona', personasTodas.map(x => ({ v:x, t:x })), f.persona, 'Todas las personas')}
+          <button type="button" class="rc-btn-clear" id="btnLimpiarFiltros" ${hayFiltros ? '' : 'disabled'}>Limpiar filtros</button>
         </div>
       </div>
     `;
 
-    const segmentadoresHTML = `
-      <div class="rc-ind-segmentadores">
-        <div class="rc-ind-seg-row">
-          <span class="rc-ind-seg-label">Persona</span>
-          <div class="rc-ind-chips" id="chipsPersona">
-            ${personasTodas.map(p => `<button class="rc-ind-chip ${f.persona===p?'active':''}" data-tipo="persona" data-valor="${esc(p)}">${esc(p)}</button>`).join('')}
-          </div>
-        </div>
-        <div class="rc-ind-seg-row">
-          <span class="rc-ind-seg-label">Rutina</span>
-          <div class="rc-ind-chips" id="chipsRutina">
-            ${rutinasTodas.map(k => `<button class="rc-ind-chip ${f.rutina===k?'active':''}" data-tipo="rutina" data-valor="${k}" style="${f.rutina===k?`background:${RUTINAS[k].color.ink};border-color:${RUTINAS[k].color.ink};`:''}">${esc(RUTINAS[k].nombre)}</button>`).join('')}
-          </div>
-        </div>
-        <div class="rc-ind-seg-row">
-          <span class="rc-ind-seg-label">Sector</span>
-          <div class="rc-ind-chips" id="chipsSector">
-            ${sectoresTodos.map(s => `<button class="rc-ind-chip ${f.sector===s?'active':''}" data-tipo="sector" data-valor="${esc(s)}">${esc(s)}</button>`).join('')}
-          </div>
-        </div>
-        <div class="rc-ind-seg-row">
-          <span class="rc-ind-seg-label">Período</span>
-          <div class="rc-ind-chips" id="chipsPeriodo">
-            ${periodosTodos.map(p => {
-              const [y,m] = p.split('-');
-              const label = `${NOMBRES_MES[parseInt(m,10)-1]} ${y}`;
-              return `<button class="rc-ind-chip ${f.periodo===p?'active':''}" data-tipo="periodo" data-valor="${p}">${label}</button>`;
-            }).join('')}
-          </div>
-        </div>
-        ${hayFiltros ? `<button class="dte-btn dte-btn-ghost" id="btnLimpiarFiltros" style="margin-top:4px;">✕ Limpiar filtros</button>` : ''}
-      </div>
-    `;
-
-    const toolbarHTML = `
-      <div class="rc-ind-toolbar">
-        <button class="dte-btn dte-btn-ghost" id="btnFullscreen">⛶ Pantalla completa</button>
-        <button class="dte-btn dte-btn-ghost" id="btnVolverInd">← Volver al listado</button>
-      </div>
-    `;
-
-    if(sinDatosGlobal){
-      root.innerHTML = `
-        ${heroHTML}
-        ${toolbarHTML}
-        <div class="dte-empty">Todavía no hay registros cargados para calcular indicadores.</div>
-      `;
-      document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
-      document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
+    if(state.registros.length === 0 || regs.length === 0){
+      root.innerHTML = `${bannerHTML()}${heroHTML}<div class="dte-empty">${state.registros.length === 0 ? 'Todavía no hay registros cargados para calcular indicadores.' : 'No hay registros que coincidan con los filtros elegidos.'}</div>`;
+      wireIndicadores(regs);
       return;
     }
 
-    const sinDatosFiltrados = regsFiltrados.length === 0;
+    // Semanas (últimas 12 con registros)
+    const sem = {};
+    regs.forEach(r => { const k = lunesDe(r.fecha); if(!k) return; (sem[k] = sem[k] || []).push(r); });
+    const semanas = Object.keys(sem).sort().slice(-12).map(k => { const p = promedio20(sem[k]); return { label: fmtDate(k).slice(0,5), count: sem[k].length, score: p === null ? null : Math.round(p*10)/10 }; });
 
-    const chartsHTML = sinDatosFiltrados ? `
-      <div class="dte-empty">No hay registros que coincidan con los filtros elegidos.</div>
-    ` : `
-      <div class="rc-ind-grid">
-        <div class="rc-ind-chartcard wide">
-          <div class="rc-ind-chart-title">Evolución del puntaje promedio (por semana)</div>
-          <canvas id="chartEvolucion" height="90"></canvas>
-        </div>
-        <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Puntaje promedio por rutina <span class="rc-ind-hint">(tocá una barra para filtrar)</span></div>
-          <canvas id="chartRutinas" height="230"></canvas>
-        </div>
-        <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Estado de las acciones</div>
-          <canvas id="chartAcciones" height="230"></canvas>
-        </div>
-        <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Confirmaciones por sector <span class="rc-ind-hint">(tocá una barra para filtrar)</span></div>
-          <canvas id="chartSectores" height="230"></canvas>
-        </div>
-        <div class="rc-ind-chartcard">
-          <div class="rc-ind-chart-title">Personas <span class="rc-ind-hint">(tocá un nombre para filtrar)</span></div>
-          <div id="topPersonasList"></div>
-        </div>
-      </div>
-    `;
+    // Torta por rutina (+ feedback)
+    const pieItems = Object.keys(RUTINAS).map(k => ({ label: RUTINAS[k].nombre, value: regs.filter(r => r.rutina_codigo === RUTINAS[k].codigo).length, color: RUTINAS[k].color.ink }))
+      .concat([{ label: 'Feedback SICA', value: regs.filter(r => r.tipo === 'feedback').length, color: '#14304F' }])
+      .filter(x => x.value > 0);
+    const pieTot = pieItems.reduce((s,x)=>s+x.value,0);
+    const pieLeg = pieItems.map(x => `<div class="rc-leg"><span class="rc-leg-sw" style="background:${x.color}"></span>${esc(x.label)} · <b>${x.value}</b> (${Math.round(100*x.value/pieTot)}%)</div>`).join('');
+
+    // Barras por rutina
+    const rutKeys = Object.keys(RUTINAS).filter(k => ind.porRutina[k]);
+    const barras = rutKeys.map(k => {
+      const v = ind.porRutina[k].suma / ind.porRutina[k].n, c = RUTINAS[k].color.ink;
+      return `<div class="rc-bar-row ${f.rutina===k?'active':''}" data-rutina="${k}"><span>${esc(RUTINAS[k].nombre)}</span>
+        <div class="rc-bar-track"><div class="rc-bar-fill" style="width:${Math.max(2, v/20*100).toFixed(0)}%;background:linear-gradient(180deg, ${C3.light(c,0.45)} 0%, ${c} 55%, ${C3.dark(c,0.25)} 100%)"></div></div>
+        <b>${fmtNum(Math.round(v*10)/10)}</b></div>`;
+    }).join('');
+
+    // Radar: cumplimiento promedio por rutina (selección vs. histórico)
+    let radarHTML = `<p class="rc-muted">Hace falta puntaje en al menos 3 rutinas para armar el radar.</p>`;
+    if(rutKeys.length >= 3){
+      const indHist = computeIndicadores(state.registros);
+      const series = [];
+      if(hayFiltros) series.push({ values: rutKeys.map(k => indHist.porRutina[k] ? indHist.porRutina[k].suma/indHist.porRutina[k].n/20 : 0), color: '#8A97A8', dashed: true });
+      series.push({ values: rutKeys.map(k => ind.porRutina[k].suma/ind.porRutina[k].n/20), color: '#6B3FA0' });
+      radarHTML = `<div class="rc-leg-row"><span style="color:#6B3FA0;font-weight:700">— ${hayFiltros ? 'Selección' : 'Todo el período'}</span>${hayFiltros ? '<span style="color:#5F6C7D">- - Histórico</span>' : ''}</div>`
+        + C3.radar(rutKeys.map(k => ({ label: RUTINAS[k].nombre.replace(/\s*\(.*\)$/, ''), color: RUTINAS[k].color.ink })), series, 'Cumplimiento promedio por rutina, en porcentaje del puntaje máximo');
+    }
+
+    // Columnas por sector
+    const secs = Object.entries(ind.porSector).sort((a,b)=>b[1]-a[1]).slice(0,10)
+      .map(([l,v],i) => ({ label:l, value:v, color: PALETA_SECTORES[i % PALETA_SECTORES.length], key:l }));
+
+    // Histograma de días para cerrar
+    const bins = [['0 a 7 días',0,7,'#1E7A3C'],['8 a 15 días',8,15,'#0B7A6B'],['16 a 30 días',16,30,'#E8A33D'],['Más de 30',31,1e9,'#C0392B']]
+      .map(([l,a,b,c]) => ({ label:l, value: diasCierre.filter(d => d>=a && d<=b).length, color:c }));
+
+    // Tabla de personas
+    const porPers = {};
+    regs.forEach(r => {
+      if(!r.evaluado) return;
+      const p = porPers[r.evaluado] = porPers[r.evaluado] || { regs:[], sect:{}, ab:0, ce:0 };
+      p.regs.push(r); const sx = r.sector || 'Sin sector'; p.sect[sx] = (p.sect[sx]||0)+1;
+      (r.acciones||[]).forEach(a => { if(a.estado==='cerrada') p.ce++; else p.ab++; });
+    });
+    const personas = Object.entries(porPers).map(([n,p]) => {
+      const ord = p.regs.slice().sort((a,b) => String(b.fecha).localeCompare(String(a.fecha)));
+      const ult = ord.find(r => r.puntaje_maximo);
+      return { n, k: p.regs.length, sector: Object.entries(p.sect).sort((a,b)=>b[1]-a[1])[0][0], prom: promedio20(p.regs),
+               ult: ult ? `${ult.puntaje_obtenido}/${ult.puntaje_maximo}` : '—', ab: p.ab, pc: (p.ab+p.ce) ? Math.round(100*p.ce/(p.ab+p.ce)) : null };
+    }).sort((a,b) => b.k - a.k).slice(0, 15);
+    const filasPers = personas.map(p => `<tr class="rc-row-link ${f.persona===p.n?'active':''}" data-persona="${escA(p.n)}">
+      <td><b>${esc(p.n)}</b></td><td>${esc(p.sector)}</td><td>${p.k}</td><td>${p.prom===null?'—':`<b>${fmtNum(Math.round(p.prom*10)/10)}</b>`}</td><td>${esc(p.ult)}</td><td>${p.ab}</td>
+      <td>${p.pc===null?'<span class="rc-muted">sin acciones</span>':`<div class="rc-mini"><div class="rc-mini-track"><div style="width:${p.pc}%;background:${p.pc>=70?'#1E7A3C':p.pc>=50?'#E8A33D':'#C0392B'}"></div></div><b>${p.pc}%</b></div>`}</td></tr>`).join('');
 
     root.innerHTML = `
+      ${bannerHTML()}
       ${heroHTML}
-      ${segmentadoresHTML}
-      ${toolbarHTML}
-      ${chartsHTML}
-    `;
-
-    document.getElementById('btnVolverInd').onclick = () => { state.dashTab = 'todas'; render(); };
-    document.getElementById('btnFullscreen').onclick = () => toggleFullscreen();
-    if(document.getElementById('btnLimpiarFiltros')){
-      document.getElementById('btnLimpiarFiltros').onclick = () => { state.indFiltros = { persona:null, rutina:null, sector:null, periodo:null }; render(); };
-    }
-    root.querySelectorAll('.rc-ind-chip').forEach(chip => {
-      chip.onclick = () => toggleFiltroIndicador(chip.dataset.tipo, chip.dataset.valor);
-    });
-
-    if(sinDatosFiltrados) return;
-
-    const topList = document.getElementById('topPersonasList');
-    topList.innerHTML = ind.topPersonas.map(p => `
-      <div class="rc-ind-person-row ${f.persona===p.nombre?'active':''}" data-persona="${esc(p.nombre)}">
-        <span class="rc-ind-person-name">${esc(p.nombre)}</span>
-        <span class="rc-ind-person-meta">${p.n} confirmación(es)${p.promedio!==null ? ' · ' + p.promedio + '/20' : ''}</span>
+      <div class="rc-kpis six">
+        ${kpi('Confirmaciones', ind.total, `${pieItems.length} tipos de registro`, '#1B5A8A')}
+        ${kpi('Puntaje promedio', fmtNum(ind.puntajePromedio), 'sobre 20', '#1B7A5C')}
+        ${kpi('Personas evaluadas', ind.personas, `en ${ind.sectores} sectores`, '#6B3FA0')}
+        ${kpi('Acciones pendientes', ind.abiertas + ind.enProceso, `${ind.abiertas} abiertas · ${ind.enProceso} en proceso`, '#A32E5C')}
+        ${kpi('Acciones cerradas', ind.pctCerradas===null ? '—' : ind.pctCerradas + '%', `${ind.cerradas} de ${totalAcc}`, '#3C7A2E')}
+        ${kpi('Días para cerrar', promDias===null ? '—' : promDias, 'promedio por acción cerrada', '#B4590E')}
       </div>
-    `).join('') || `<p style="font-size:12.5px;color:var(--ink-soft);">Sin datos suficientes.</p>`;
-    topList.querySelectorAll('[data-persona]').forEach(row => {
-      row.onclick = () => toggleFiltroIndicador('persona', row.dataset.persona);
-    });
+      <div class="rc-chart-grid">
+        <section class="rc-card wide"><h3>Confirmaciones por semana y puntaje promedio</h3>
+          <div class="rc-leg-row"><span><span class="rc-leg-sw" style="background:#056CB4"></span> Confirmaciones (eje izquierdo)</span><span><span class="rc-leg-line"></span> Puntaje promedio sobre 20 (eje derecho)</span></div>
+          ${C3.combo(semanas, { aria: 'Confirmaciones por semana en columnas y puntaje promedio en línea' })}</section>
+        <section class="rc-card"><h3>Estado de las acciones</h3>
+          ${totalAcc ? `<div class="rc-center">${C3.donutChart([{label:'Abiertas',value:ind.abiertas,color:'#C0392B'},{label:'En proceso',value:ind.enProceso,color:'#E8A33D'},{label:'Cerradas',value:ind.cerradas,color:'#1E7A3C'}].filter(x=>x.value>0), ind.pctCerradas + '%', 'cerradas', `Acciones: ${ind.abiertas} abiertas, ${ind.enProceso} en proceso, ${ind.cerradas} cerradas`)}</div>
+          <div class="rc-leg-col">${[['Abiertas',ind.abiertas,'#C0392B'],['En proceso',ind.enProceso,'#E8A33D'],['Cerradas',ind.cerradas,'#1E7A3C']].map(([l,v,c]) => `<div class="rc-leg"><span class="rc-leg-sw" style="background:${c}"></span>${l}<b style="margin-left:auto">${v}</b></div>`).join('')}</div>`
+          : `<p class="rc-muted">Sin acciones cargadas en la selección.</p>`}</section>
+        <section class="rc-card"><h3>Puntaje promedio por rutina (sobre 20) <span class="rc-hint">tocá una barra para filtrar</span></h3>
+          ${barras ? `<div class="rc-bars">${barras}</div>` : `<p class="rc-muted">Sin registros con puntaje.</p>`}</section>
+        <section class="rc-card"><h3>Cumplimiento por rutina</h3>${radarHTML}</section>
+        <section class="rc-card"><h3>Confirmaciones por rutina</h3>
+          ${C3.pieChart(pieItems, 'Confirmaciones por rutina: ' + pieItems.map(x => `${x.label} ${Math.round(100*x.value/pieTot)}%`).join(', '))}
+          <div class="rc-leg-grid">${pieLeg}</div></section>
+        <section class="rc-card wide"><h3>Confirmaciones por sector <span class="rc-hint">tocá una columna para filtrar</span></h3>
+          <div id="chartSectores">${C3.columns(secs, { width: 760, aria: 'Confirmaciones por sector: ' + secs.map(x => `${x.label} ${x.value}`).join(', ') })}</div></section>
+        <section class="rc-card"><h3>Días hasta cerrar una acción</h3>
+          ${diasCierre.length ? C3.columns(bins, { width: 360, dx: 10, dy: 7, aria: 'Días hasta cerrar una acción: ' + bins.map(x => `${x.label} ${x.value}`).join(', ') }) : `<p class="rc-muted">Todavía no hay acciones cerradas con fecha de cierre en la selección.</p>`}</section>
+      </div>
+      <section class="rc-panel">
+        <div class="rc-panel-head"><h3>Personas evaluadas <span class="rc-hint">tocá una fila para filtrar</span></h3></div>
+        <div class="rc-table-wrap"><table class="rc-table"><thead><tr><th>Persona</th><th>Sector</th><th>Confirmaciones</th><th>Puntaje promedio</th><th>Último puntaje</th><th>Acciones pendientes</th><th>Cierre de acciones</th></tr></thead><tbody>${filasPers}</tbody></table></div>
+      </section>
+    `;
+    wireIndicadores(regs);
+  }
 
-    dibujarGraficos(ind);
+  function wireIndicadores(regs){
+    const f = state.indFiltros;
+    const on = (id, fn) => { const el = document.getElementById(id); if(el) fn(el); };
+    on('selPeriodo', el => el.onchange = e => { f.periodo = e.target.value || null; render(); });
+    on('selRutinaInd', el => el.onchange = e => { f.rutina = e.target.value || null; render(); });
+    on('selSectorInd', el => el.onchange = e => { f.sector = e.target.value || null; render(); });
+    on('selPersonaInd', el => el.onchange = e => { f.persona = e.target.value || null; render(); });
+    on('btnLimpiarFiltros', el => el.onclick = () => { state.indFiltros = { persona:null, rutina:null, sector:null, periodo:null }; render(); });
+    on('btnFullscreen', el => el.onclick = () => toggleFullscreen());
+    on('btnCSVInd', el => el.onclick = () => descargarCSV(regs));
+    root.querySelectorAll('[data-rutina]').forEach(el => { el.onclick = () => toggleFiltroIndicador('rutina', el.dataset.rutina); });
+    root.querySelectorAll('[data-persona]').forEach(el => { el.onclick = () => toggleFiltroIndicador('persona', el.dataset.persona); });
+    root.querySelectorAll('#chartSectores [data-key]').forEach(el => { el.onclick = () => toggleFiltroIndicador('sector', el.dataset.key); });
   }
 
   function toggleFullscreen(){
@@ -1080,89 +1204,6 @@
       if(el.requestFullscreen) el.requestFullscreen();
     }else{
       if(document.exitFullscreen) document.exitFullscreen();
-    }
-  }
-
-  function dibujarGraficos(ind){
-    destroyCharts();
-    if(typeof Chart === 'undefined') return;
-
-    Chart.defaults.font.family = "'IBM Plex Sans', sans-serif";
-    Chart.defaults.color = '#64748B';
-
-    const ctxEvo = document.getElementById('chartEvolucion');
-    if(ctxEvo && ind.semanasOrdenadas.length){
-      const labels = ind.semanasOrdenadas.map(k => fmtDate(k));
-      const data = ind.semanasOrdenadas.map(k => Math.round((ind.porSemana[k].suma/ind.porSemana[k].n)*10)/10);
-      chartInstances.evolucion = new Chart(ctxEvo, {
-        type: 'line',
-        data: { labels, datasets: [{
-          label: 'Puntaje promedio (0-20)', data,
-          borderColor: '#14304F', backgroundColor: 'rgba(20,48,79,0.08)',
-          fill: true, tension: 0.35,
-          pointBackgroundColor: '#E38B4B', pointBorderColor: '#E38B4B', pointRadius: 4,
-          borderWidth: 2.5,
-        }]},
-        options: {
-          plugins: { legend: { display: false } },
-          scales: { y: { min:0, max:20 } },
-          responsive: true, maintainAspectRatio: true,
-        }
-      });
-    }
-
-    const ctxRut = document.getElementById('chartRutinas');
-    if(ctxRut){
-      const keys = Object.keys(ind.porRutina);
-      const labels = keys.map(k => RUTINAS[k].nombre);
-      const data = keys.map(k => Math.round((ind.porRutina[k].suma/ind.porRutina[k].n)*10)/10);
-      const colors = keys.map(k => RUTINAS[k].color.ink);
-      chartInstances.rutinas = new Chart(ctxRut, {
-        type: 'bar',
-        data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 6, maxBarThickness: 26 }] },
-        options: {
-          indexAxis: 'y',
-          plugins: { legend: { display:false } },
-          scales: { x: { min:0, max:20 } },
-          onClick: (evt, elements) => {
-            if(!elements.length) return;
-            const key = keys[elements[0].index];
-            toggleFiltroIndicador('rutina', key);
-          },
-          onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
-        }
-      });
-    }
-
-    const ctxAcc = document.getElementById('chartAcciones');
-    if(ctxAcc){
-      chartInstances.acciones = new Chart(ctxAcc, {
-        type: 'doughnut',
-        data: {
-          labels: ['Abiertas','En proceso','Cerradas'],
-          datasets: [{ data: [ind.abiertas, ind.enProceso, ind.cerradas], backgroundColor: ['#B3403A','#E38B4B','#1D7A42'] }]
-        },
-        options: { plugins: { legend: { position:'bottom' } } }
-      });
-    }
-
-    const ctxSec = document.getElementById('chartSectores');
-    if(ctxSec){
-      const entries = Object.entries(ind.porSector).sort((a,b)=>b[1]-a[1]).slice(0,8);
-      const labels = entries.map(e=>e[0]);
-      chartInstances.sectores = new Chart(ctxSec, {
-        type: 'bar',
-        data: { labels, datasets: [{ data: entries.map(e=>e[1]), backgroundColor:'#2E5FA3', borderRadius:6, maxBarThickness: 34 }] },
-        options: {
-          plugins:{legend:{display:false}}, scales:{ y:{ ticks:{precision:0} } },
-          onClick: (evt, elements) => {
-            if(!elements.length) return;
-            const label = labels[elements[0].index];
-            toggleFiltroIndicador('sector', label);
-          },
-          onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
-        }
-      });
     }
   }
 

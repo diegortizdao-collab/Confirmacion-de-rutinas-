@@ -6,8 +6,9 @@ App para registrar confirmaciones de las 8 rutinas de gestión (CDP, CDR de CDP,
 
 ```
 index.html      → estructura y contenedor de la app
-styles.css      → estilos (comparte paleta con la app de diagnóstico)
+styles.css      → estilos (encabezado azul Escorial, Arial; paleta propia de cada rutina)
 app.js          → motor config-driven: las 8 rutinas están definidas como datos, no como código repetido
+charts3d.js     → gráficos 3D en SVG de la vista Indicadores (sin librerías externas)
 assets/logo.png → logo de Escorial
 ```
 
